@@ -2,7 +2,7 @@ const REGISTER_PAGE = "https://www.gov.uk/government/publications/register-of-li
 const ALLOWED_HOSTS = new Set(["job-boards.greenhouse.io", "boards.greenhouse.io", "jobs.ashbyhq.com", "jobs.lever.co"]);
 
 // These are public job boards operated by the employers themselves. Add a board only
-// after checking its official careers page and matching its sponsor entity to GOV.UK.
+// after checking its official careers page. Registry matches are optional.
 const SOURCES = [
   ...[
     ["ashby","motorway","Motorway","Motorway Online Ltd"],
@@ -72,8 +72,13 @@ const SOURCES = [
     ["smart","AECOM2","AECOM","AECOM Limited"],
     ["smart","Ramboll3","Ramboll","Ramboll UK Limited"],
     ["smart","Wise","Wise","Wise Payments Limited"],
+    ["workable","digital-waffle","Digital Waffle","Digital Waffle Limited",true],
+    ["workable","hireful","hireful","hireful Limited",true],
+    ["workable","kingsley-consulting","Kingsley Consulting","Kingsley Consulting Limited",true],
+    ["workable","archer-resourcing","Archer Resourcing","Archer Resourcing Limited",true],
+    ["workable","universal-business-team","Universal Business Team","Universal Business Team Limited",true],
     ["smart","Experian","Experian","Experian Limited"]
-  ].map(([kind,board,employer,name],index)=>({itOnly:index<40,kind,board,employer,legalNames:[name,name.replace(/Limited$/i,"Ltd"),name.replace(/Ltd$/i,"Limited")],agency:false,
+  ].map(([kind,board,employer,name,agency=false])=>({kind,board,employer,legalNames:[name,name.replace(/Limited$/i,"Ltd"),name.replace(/Ltd$/i,"Limited")],agency,
     careerUrl:({workable:"https://apply.workable.com/",greenhouse:"https://job-boards.greenhouse.io/",ashby:"https://jobs.ashbyhq.com/",lever:"https://jobs.lever.co/",smart:"https://careers.smartrecruiters.com/"})[kind]+board})),
   {
     kind: "greenhouse",
@@ -170,14 +175,14 @@ async function getRegister() {
   const nameIndex = headers.findIndex((h) => h.includes("organisation name"));
   const ratingIndex = headers.findIndex((h) => h.includes("type") || h.includes("rating"));
   const routeIndex = headers.findIndex((h) => h === "route" || h.includes("visa route"));
-  if (nameIndex < 0) throw new Error("Home Office register format changed");
+  if (nameIndex < 0 || routeIndex < 0 || ratingIndex < 0) throw new Error("Home Office register format changed");
   const sponsors = new Map();
   for (const row of rows.slice(1)) {
     const name = (row[nameIndex] || "").trim();
     if (!name) continue;
     const rating = ratingIndex >= 0 ? (row[ratingIndex] || "").trim() : "";
     const route = routeIndex >= 0 ? (row[routeIndex] || "").trim() : "";
-    if(route !== "Skilled Worker" || !/A rating/i.test(rating)) continue;
+    if(route !== "Skilled Worker") continue;
     const key = normaliseName(name);
     const existing = sponsors.get(key);
     if (existing) {
@@ -185,6 +190,7 @@ async function getRegister() {
       if (rating && !existing.ratings.includes(rating)) existing.ratings.push(rating);
     } else sponsors.set(key, { name, routes: route ? [route] : [], ratings: rating ? [rating] : [] });
   }
+  if(!sponsors.size)throw Error('No Skilled Worker records');
   return { sponsors, registerUrl: fullUrl };
 }
 
@@ -214,11 +220,25 @@ function linkIsFromSource(value, source) {
   } catch {return false}
 }
 
+const refusal=/\b(?:cannot|can't|not able to|unable to|will not|do not|does not|won't|don't|doesn't|not eligible (?:for|to)|not in a position to)\s+(?:currently |be able to |offer |provide |support |arrange |facilitate |obtain |any |uk |a |work |skilled worker |visa )*(?:sponsor\b|sponsorship\b)|\b(?:no|without(?: the need for)?) (?:uk |work |visa |skilled worker )*sponsorship\b|\bsponsorship (?:for this (?:role|post) )?(?:(?:is |will be )?(?:unavailable|not (?:available|provided|possible|offered|supported|permitted))|cannot be|will not be|isn't available)/i;
+const conditional=/\b(?:may|might|can consider|open to|consider(?:ing)?|subject to)\b[^.!?]{0,60}\b(?:visa sponsorship|sponsoring|sponsorship)\b|\bsponsorship\b[^.!?]{0,65}\b(?:may|eligible candidates|subject to|case.by.case|considered|welcome|depending on|where applicable)\b/i;
+const restrictions=/visa sponsorship|work visa|sponsor.{0,16}visa|skilled worker visa|certificate of sponsorship|right to work|unrestricted (?:uk )?work|sponsorship/i;
 function sponsorshipEvidence(text) {
-  const t=text.replace(/[’]/g,"'").toLowerCase();
-  if (/\b(?:cannot|can’t|can't|not|unable|won't|don't|no|without|unavailable|ineligible)\b.{0,55}\bsponsor(?:ship|ing)?\b|\bsponsorship\b.{0,40}\b(?:not|unavailable|ineligible|cannot|isn't)\b|(?:must|already|need to|require).{0,32}(?:right to work|unrestricted work|authorised to work|authorized to work) in (?:the )?(?:uk|united kingdom)/i.test(t)) return "excluded";
-  if (positive.test(t)) return "stated";
-  return /visa sponsorship|work visa|sponsor.{0,16}visa|skilled worker visa|certificate of sponsorship/.test(t)?"excluded":"licensed-silent";
+  const t=text.replace(/[’]/g,"'");
+  if(refusal.test(t))return 'no';
+  if(conditional.test(t))return 'considered';
+  if(positive.test(t))return 'stated';
+  return restrictions.test(t)?'check':'silent';
+}
+function details(title,description,location,salary,workplace){
+  const text=title+' '+description;
+  const req=[...text.matchAll(/\b(\d{1,2})(?:\s*(?:-|–|to)\s*\d+)?\+?\s*years?['’]?\s+(?:of )?(?:[a-z-]+ ){0,4}experience\b/gi)].map(m=>Number(m[1]));
+  const minimum=req.length?Math.max(...req):/no (?:prior |previous )?experience (?:is )?(?:required|necessary)/i.test(text)?0:null;
+  const where=[title,location,workplace,description.slice(0,800)].join(' ');
+  const mode=/\bhybrid\b/i.test(where)?'Hybrid':/\bon[- ]?site\b|office.based|no remote/i.test(where)?'On-site':/\bremote\b|work from home/i.test(where)?'Remote':'';
+  const pay=String(salary||'').match(/(?:£|GBP)\s*(\d{2,3}(?:,?\d{3}|\s?k\b))/i);
+  const annual=pay&&!/month|hour|daily|per day|pro rata/i.test(salary)?Number(pay[1].replace(/,|\s/g,'').replace(/k/i,'000')):null;
+  return {minimum,mode,annual};
 }
 const positive=/\b(?:(?:we |company )(?:can|will|do|are able to) (?:also )?(?:offer |provide |support )?(?:visa sponsorship|sponsor (?:your |a |work |skilled worker )*visas?)|visa sponsorship (?:is |will be )?(?:available|offered|provided)|we (?:offer|provide) (?:uk )?visa sponsorship)\b/i;
 
@@ -250,24 +270,25 @@ function summary(text){
 function baseJob(source, sponsor, item, fields) {
   const description = clean(clean(fields.description || "")).replace(/&(?:amp;)*lt;.*?&(?:amp;)*gt;/gi," ");
   const evidence = sponsorshipEvidence(`${fields.title} ${description}`);
-  if (/talent pool|talent community|register your interest|expression of interest|speculative application|general application|future opportunities/i.test(fields.title)||!description || item.isListed===false || evidence === "excluded") return null;
+  if (/talent pool|talent community|register your interest|expression of interest|speculative application|general application|future opportunities/i.test(fields.title)||!description || item.isListed===false || (item.validThrough && Date.parse(item.validThrough)<Date.now())) return null;
   if (!inUk(fields.location || "") || (/\b(?:USA|United States|Ontario|Massachusetts|Alabama|Australia|Canada|MA|AL|PA)\b/.test(fields.location)&&!/(England|United Kingdom|\bUK\b)/i.test(fields.location))) return null;
   if (!linkIsFromSource(fields.url || "", source)) return null;
   return {
     id: `${source.kind}:${source.board}:${fields.id}`,
     title: clean(fields.title || "Untitled role"),
     employer: source.employer,
-    sponsorEntity: sponsor.name,
-    sponsorRating: sponsor.ratings.join("; "),
-    sponsorRoute: sponsor.routes.join("; "),
+    ...details(fields.title,description,fields.location,fields.salary,item.workplaceType||item.workplace_type||item.location?.workplaceType),
+    sponsorEntity: sponsor?.name||null,
+    sponsorRating: sponsor?.ratings.join("; ")||"",
+    sponsorRoute: sponsor?.routes.join("; ")||"",
     location: clean(fields.location || "United Kingdom"),
     employmentType: employmentType(fields.type || "", fields.title || "", description),
     salary: clean(fields.salary || "") || "Not stated in the advert",
     evidence,
-    evidenceQuote: evidence === "stated" ? findEvidenceQuote(description) : "",
+    evidenceQuote: evidence !== "silent" ? findEvidenceQuote(description,evidence) : "",
     level:level(fields.title,description),
     platform:({workable:"Workable",greenhouse:"Greenhouse",ashby:"Ashby",lever:"Lever",smart:"SmartRecruiters"})[source.kind],
-    description: summary(description).slice(0,1500),
+    description: summary(description).slice(0,850),
     updatedAt: fields.updatedAt || null,
     publishedAt: fields.publishedAt || null,
     applyUrl: fields.url,
@@ -277,11 +298,9 @@ function baseJob(source, sponsor, item, fields) {
   };
 }
 
-function findEvidenceQuote(description) {
-  const plain = clean(description);
-  const hit=plain.search(positive); if(hit>=0)return plain.slice(Math.max(0,hit-45),hit+135);
-  const match = plain.match(/.{0,110}(?:visa sponsorship|sponsor visa|sponsorship available|sponsorship offered|consider sponsorship).{0,150}/i);
-  return match ? match[0].trim() : "The advert mentions visa sponsorship.";
+function findEvidenceQuote(description,evidence){
+  const hit=description.replace(/[’]/g,"'").search(({no:refusal,considered:conditional,stated:positive})[evidence]||restrictions);
+  return hit<0?'':description.slice(Math.max(0,hit-50),hit+155);
 }
 
 async function pullSource(source, sponsor) {
@@ -462,8 +481,8 @@ async function trusts(sponsors){
   const now=new Date().toLocaleString("sv-SE",{timeZone:"Europe/London"}).replace(" ","T");
   const jobs=reviewed.flatMap(j=>{
     const sponsor=lookup.get(key(j.employer));
-    if(!sponsor||now>=j.closing)return [];
-    return [{...j,id:"trac:"+j.applyUrl.split("-v").pop(),platform:"NHS trusts",level:level(j.title,j.description),sponsorEntity:sponsor.name,reviewed:"2026-12-23",evidenceQuote:j.evidence==="considered"?"Applications from job seekers who require sponsorship to work in the United Kingdom (UK) are welcome":"",publishedAt:null}];
+    if(now>=j.closing)return [];
+    return [{...j,id:"trac:"+j.applyUrl.split("-v").pop(),platform:"NHS trusts",level:level(j.title,j.description),...details(j.title,j.description,j.location,j.salary),sponsorEntity:sponsor?.name||null,reviewed:"2026-12-23",evidenceQuote:j.evidence==="considered"?"Applications from job seekers who require sponsorship to work in the United Kingdom (UK) are welcome":"",publishedAt:null}];
   });
   return {jobs,stats:{reviewed:reviewed.length,included:jobs.length}};
 }
@@ -475,24 +494,23 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
   try {
-    const register = await getRegister();
+    const register = await getRegister().catch(()=>({sponsors:new Map(),unavailable:true}));
     const nhs=trusts(register.sponsors).catch(e=>({jobs:[],stats:{errors:[e.message]}}));
     const outcomes = await Promise.all(SOURCES.map(async (source) => {
-      const sponsor = findSponsor(source, register.sponsors);
-      if (!sponsor) return { source, jobs: [], error: "No exact sponsor-register match for the configured legal entity" };
+      const sponsor = source.agency?null:findSponsor(source, register.sponsors);
       try { return { source, jobs: await pullSource(source, sponsor), error: null }; }
       catch (error) { return { source, jobs: [], error: error.message || "Source unavailable" }; }
     }));
     const trust=await nhs;
-    const jobs = trust.jobs.concat(outcomes.flatMap(o=>o.jobs.filter(j=>!o.source.itOnly||tech.test(j.title))));
-    const unique = [...new Map(jobs.map((job) => [job.applyUrl, job])).values()]
+    const jobs = trust.jobs.concat(outcomes.flatMap(o=>o.jobs.filter(Boolean)));
+    const unique = [...new Map(jobs.map((job) => [job.applyUrl.split(/[?#]/)[0].replace(/\/$/,''), job])).values()]
       .sort((a, b) => (b.publishedAt || b.updatedAt || "").localeCompare(a.publishedAt || a.updatedAt || ""));
     const issues = outcomes.filter((item) => item.error).map((item) => ({
       source: item.source.employer,
       message: item.error,
     }));
     return res.status(200).json({
-      nhs:trust.stats,jobs: unique.sort((a,b)=>Number(tech.test(b.title))-Number(tech.test(a.title))).slice(0,1050),
+      registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,1650),
       feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]),
       checkedAt: new Date().toISOString(),
       registerSource: REGISTER_PAGE,
