@@ -515,11 +515,131 @@ async function trusts(sponsors){
 }
 
 // Only public IT listings with an original advert and a current closing date.
+const publicReview=[
+  {
+    "title": "Application Development and Support Consultant",
+    "applyUrl": "https://www.jobsgopublic.com/job/application-development-and-support-consultant-141830",
+    "employer": "Hampshire County Council",
+    "location": "Winchester",
+    "mode": "Hybrid",
+    "salary": "£41,985 - £46,565 per year",
+    "employmentType": "Permanent",
+    "description": "Maintain and develop SAP Service Cloud CRM and customer-facing digital services.",
+    "evidence": "silent",
+    "evidenceQuote": "",
+    "closing": "2027-01-24T23:59:59",
+    "reviewUntil": null
+  },
+  {
+    "title": "Teams & Sharepoint Specialist",
+    "applyUrl": "https://www.jobsgopublic.com/job/teams-sharepoint-specialist-103978",
+    "employer": "Liverpool City Council",
+    "location": "Liverpool",
+    "mode": "On-site",
+    "salary": "£53,051 - £58,543 per year",
+    "employmentType": "Full-time",
+    "description": "Support Liverpool City Council’s Microsoft Teams and SharePoint platforms.",
+    "evidence": "check",
+    "evidenceQuote": "Candidates who require sponsorship should evaluate the Home Office eligibility criteria for a Skilled Worker visa before applying.",
+    "closing": "2027-01-24T23:59:59",
+    "reviewUntil": null
+  },
+  {
+    "title": "Solutions Specialist Smart Ticketing",
+    "applyUrl": "https://www.jobsgopublic.com/job/solutions-specialist-smart-ticketing-49634",
+    "employer": "Liverpool City Region Combined Authority",
+    "location": "Liverpool",
+    "mode": "Hybrid",
+    "salary": "£48,980 - £53,031 per year",
+    "employmentType": "Full-time",
+    "description": "Develop and implement digital smart ticketing services with the solutions architecture team.",
+    "evidence": "check",
+    "evidenceQuote": "this role is unlikely to meet the eligibility requirements for sponsorship",
+    "closing": null,
+    "reviewUntil": "2026-12-26T00:00:00Z"
+  },
+  {
+    "title": "Developer",
+    "applyUrl": "https://www.jobsgopublic.com/job/developer-144306",
+    "employer": "Advisory, Conciliation and Arbitration Service",
+    "location": "UK · multiple locations",
+    "mode": "",
+    "salary": "£48,479 - £55,474 per year",
+    "employmentType": "Type unspecified",
+    "description": "Develop digital services and lead releases, security and accessibility for Acas product teams.",
+    "evidence": "no",
+    "evidenceQuote": "Acas does not hold a UKVI Sponsorship Licence",
+    "closing": null,
+    "reviewUntil": "2026-12-26T00:00:00Z"
+  },
+  {
+    "title": "BSMI Application Development Officer",
+    "applyUrl": "https://www.jobsgopublic.com/job/bsmi-application-development-officer-142811",
+    "employer": "London Borough of Newham",
+    "location": "London Borough of Newham",
+    "mode": "On-site",
+    "salary": "£53,919 - £57,150 per year",
+    "employmentType": "Contract / temporary",
+    "description": "Design and maintain housing systems for Newham in a 12-month fixed-term role.",
+    "evidence": "silent",
+    "evidenceQuote": "",
+    "closing": "2027-01-17T23:59:59",
+    "reviewUntil": null
+  },
+  {
+    "title": "ITSM (ServiceNow) Administrator - 12 Months FTC",
+    "applyUrl": "https://www.jobsgopublic.com/job/itsm-servicenow-administrator-12-months-ftc-141866",
+    "employer": "Barnet Council",
+    "location": "London Borough of Barnet",
+    "mode": "Hybrid",
+    "salary": "£58,239 - £63,690 per year",
+    "employmentType": "Contract / temporary",
+    "description": "Administer and improve Barnet Council’s ServiceNow platform and IT service processes.",
+    "evidence": "silent",
+    "evidenceQuote": "",
+    "closing": null,
+    "reviewUntil": "2026-12-26T00:00:00Z"
+  },
+  {
+    "title": "IT Application Support Analyst",
+    "applyUrl": "https://www.jobsgopublic.com/job/it-application-support-analyst-139530",
+    "employer": "DHU Healthcare",
+    "location": "Derby",
+    "mode": "On-site",
+    "salary": "£28,392 per year",
+    "employmentType": "Full-time",
+    "description": "Investigate application incidents and resolve service requests for DHU Healthcare.",
+    "evidence": "silent",
+    "evidenceQuote": "",
+    "closing": null,
+    "reviewUntil": "2026-12-26T00:00:00Z"
+  },
+  {
+    "title": "Systems Management Analyst",
+    "applyUrl": "https://www.jobsgopublic.com/job/systems-management-analyst-137594",
+    "employer": "Coventry City Council",
+    "location": "Coventry",
+    "mode": "On-site",
+    "salary": "£30,023 - £35,570 per year",
+    "employmentType": "Type unspecified",
+    "description": "Support Coventry City Council’s business applications across schools, libraries and other services.",
+    "evidence": "no",
+    "evidenceQuote": "We are currently not offering sponsorship for this role.",
+    "closing": null,
+    "reviewUntil": "2026-12-26T00:00:00Z"
+  }
+];
+function checkedPublicJobs(sponsors){
+  return publicReview.filter(j=>Date.parse(j.reviewUntil||j.closing+'Z')>Date.now()).map(j=>{
+    const sponsor=sponsors.get(normaliseName(j.employer));
+    return {...details(j.title,j.description,j.location,j.salary),...j,id:'jgp:'+j.applyUrl.split('-').pop(),platform:'Jobs Go Public',agency:false,reviewed:'2026-12-23',level:level(j.title,j.description),sponsorEntity:sponsor?.name||null,sponsorRating:sponsor?.ratings.join('; ')||''};
+  });
+}
 async function publicJobs(sponsors){
   const host='https://www.jobsgopublic.com';
   const page=await fetchText(host+'/jobs/it',8500);
   const paths=[...new Set([...page.matchAll(/href=["'](?:https:\/\/www\.jobsgopublic\.com)?(\/job\/[a-z0-9_-]+-\d+)\/?(?:\?[^"']*)?["']/gi)].map(m=>m[1]))];
-  if(!paths.length)throw Error('No IT advert links found');
+  if(!paths.length)throw Error('Directory unavailable');
   const jobs=[];let parsed=0,read=0;
   async function detail(path){
     const url=host+path;
@@ -544,7 +664,7 @@ async function publicJobs(sponsors){
       sponsorEntity:sponsor?.name||null,sponsorRating:sponsor?.ratings.join('; ')||'',evidence,evidenceQuote:findEvidenceQuote(description,evidence),level:level(title,description),
       publishedAt:j.datePosted||null,closing:new Date(end).toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T')});
   }
-  for(let i=0;i<Math.min(paths.length,24);i+=6)await Promise.allSettled(paths.slice(i,i+6).map(detail));
+  for(let i=0;i<Math.min(paths.length,12);i+=6)await Promise.allSettled(paths.slice(i,i+6).map(detail));
   if(!jobs.length)throw Error('IT links '+paths.length+', read '+read+', structured '+parsed+', open 0');
   return jobs;
 }
@@ -561,7 +681,8 @@ module.exports = async function handler(req, res) {
     const sources=[...SOURCES,{kind:"public",employer:"Jobs Go Public"}];
     const outcomes = await Promise.all(sources.map(async (source) => {
       if(source.kind==='public'){
-        try{return {source,jobs:await publicJobs(register.sponsors)}}catch(error){return {source,jobs:[],error:error.message}}
+        const checked=checkedPublicJobs(register.sponsors);
+        try{return {source,jobs:[...checked,...await publicJobs(register.sponsors)]}}catch(error){return {source,jobs:checked,error:'Using reviewed listings only. '+error.message}}
       }
       const sponsor = source.agency?null:findSponsor(source, register.sponsors);
       try { return { source, jobs: await pullSource(source, sponsor), error: null }; }
