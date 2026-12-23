@@ -5,6 +5,29 @@ const ALLOWED_HOSTS = new Set(["job-boards.greenhouse.io", "boards.greenhouse.io
 // after checking its official careers page. Registry matches are optional.
 const SOURCES = [
   ...[
+    ["workable","kroo","Kroo Bank","Kroo Bank Ltd"],
+    ["workable","ifast-global-bank-ltd","iFAST Global Bank","iFAST Global Bank Limited"],
+    ["smart","CrownAgentsBank","Crown Agents Bank","Crown Agents Bank Limited"],
+    ["smart","StandardBankGroup","Standard Bank Group","Standard Advisory London Limited"],
+    ["greenhouse","tide","Tide","Tide Platform Limited"],
+    ["greenhouse","capstoneinvestmentadvisors","Capstone Investment Advisors","Capstone Investment Advisors (UK) LLP"],
+    ["smart","ASOS","ASOS","ASOS.com Limited"],
+    ["smart","FrasersGroup","Frasers Group","Frasers Group plc"],
+    ["workable","charlotte-tilbury","Charlotte Tilbury","Charlotte Tilbury Beauty Limited"],
+    ["workable","jaded-london-2","Jaded London","Jaded London Limited"],
+    ["workable","lyst","Lyst","Lyst Ltd"],
+    ["workable","kurtgeiger","Kurt Geiger","Kurt Geiger Limited"],
+    ["workable","koothjobs","Kooth","Kooth Digital Health Limited"],
+    ["workable","islacare","Isla","Isla Care Ltd"],
+    ["workable","our-future-health","Our Future Health","Our Future Health"],
+    ["workable","healthhero","HealthHero","HealthHero Solutions Ltd"],
+    ["workable","doctor-care-anywhere","Doctor Care Anywhere","Doctor Care Anywhere Limited"],
+    ["workable","umed","uMed","uMed Ltd"],
+    ["greenhouse","catapultsports","Catapult Sports","Catapult Sports Ltd"],
+    ["greenhouse","fanaticsfbg","Fanatics Betting & Gaming","Fanatics Betting and Gaming UK Limited"],
+    ["greenhouse","2k","2K","2K Games UK Limited"],
+    ["greenhouse","zyngacareers","Zynga","Zynga UK Limited"],
+    ["greenhouse","gramgamescareers","Gram Games","Gram Games Limited"],
     ["ashby","motorway","Motorway","Motorway Online Ltd"],
     ["ashby","trainline","Trainline","Trainline.com Limited"],
     ["ashby","loveholidays","loveholidays","We Love Holidays Limited"],
@@ -292,7 +315,7 @@ function baseJob(source, sponsor, item, fields) {
     evidenceQuote: evidence !== "silent" ? findEvidenceQuote(description,evidence) : "",
     level:level(fields.title,description),
     platform:({workable:"Workable",greenhouse:"Greenhouse",ashby:"Ashby",lever:"Lever",smart:"SmartRecruiters"})[source.kind],
-    description: summary(description).slice(0,850),
+    description: summary(description).slice(0,570),
     updatedAt: fields.updatedAt || null,
     publishedAt: fields.publishedAt || null,
     applyUrl: fields.url,
@@ -490,6 +513,41 @@ async function trusts(sponsors){
   });
   return {jobs,stats:{reviewed:reviewed.length,included:jobs.length}};
 }
+
+// Only public IT listings with an original advert and a current closing date.
+async function publicJobs(sponsors){
+  const host='https://www.jobsgopublic.com';
+  const page=await fetchText(host+'/jobs/it',8500);
+  const paths=[...new Set([...page.matchAll(/href=["'](?:https:\/\/www\.jobsgopublic\.com)?(\/job\/[a-z0-9_-]+-\d+)\/?(?:\?[^"']*)?["']/gi)].map(m=>m[1]))];
+  if(!paths.length)throw Error('No IT advert links found');
+  const jobs=[];let parsed=0,read=0;
+  async function detail(path){
+    const url=host+path;
+    const html=await fetchText(url,5500);read++;
+    const entries=[];
+    for(const block of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)){
+      try{const obj=JSON.parse(block[1]);entries.push(...[].concat(obj['@graph']||obj))}catch{}
+    }
+    const j=entries.find(o=>o?.['@type']==='JobPosting');if(!j)return;parsed++;
+    const closing=String(j.validThrough||'');
+    const end=Date.parse(closing.length===10?closing+'T23:59:59Z':closing);
+    if(!(end>Date.now())||/this (?:job|vacancy|advert) (?:has (?:expired|closed)|is no longer available)/i.test(clean(html)))return;
+    const employer=clean(j.hiringOrganization?.name||''),title=clean(j.title||''),description=clean(clean(j.description||''));
+    if(!employer||!title||!description)return;
+    const address=[].concat(j.jobLocation||[])[0]?.address;
+    const location=clean(address?.addressLocality||address?.addressRegion||'UK');
+    const sponsor=sponsors.get(normaliseName(employer));
+    const evidence=sponsorshipEvidence(description),pay=j.baseSalary?.value;
+    const salary=j.baseSalary?.currency==='GBP'&&pay?.unitText==='YEAR'&&Number(pay.minValue||pay.value)?'£'+Number(pay.minValue||pay.value).toLocaleString('en-GB')+(Number(pay.maxValue)?' – £'+Number(pay.maxValue).toLocaleString('en-GB'):'')+' per year':'';
+    jobs.push({id:'jgp:'+path.split('-').pop(),platform:'Jobs Go Public',employer,title,description:summary(description).slice(0,800),location,applyUrl:url,agency:false,
+      ...details(title,description,location,salary,j.jobLocationType),salary,employmentType:employmentType(String(j.employmentType||'').replace(/_/g,' '),title,description),
+      sponsorEntity:sponsor?.name||null,sponsorRating:sponsor?.ratings.join('; ')||'',evidence,evidenceQuote:findEvidenceQuote(description,evidence),level:level(title,description),
+      publishedAt:j.datePosted||null,closing:new Date(end).toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T')});
+  }
+  for(let i=0;i<Math.min(paths.length,24);i+=6)await Promise.allSettled(paths.slice(i,i+6).map(detail));
+  if(!jobs.length)throw Error('IT links '+paths.length+', read '+read+', structured '+parsed+', open 0');
+  return jobs;
+}
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=180");
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -500,7 +558,11 @@ module.exports = async function handler(req, res) {
   try {
     const register = await getRegister().catch(()=>({sponsors:new Map(),unavailable:true}));
     const nhs=trusts(register.sponsors).catch(e=>({jobs:[],stats:{errors:[e.message]}}));
-    const outcomes = await Promise.all(SOURCES.map(async (source) => {
+    const sources=[...SOURCES,{kind:"public",employer:"Jobs Go Public"}];
+    const outcomes = await Promise.all(sources.map(async (source) => {
+      if(source.kind==='public'){
+        try{return {source,jobs:await publicJobs(register.sponsors)}}catch(error){return {source,jobs:[],error:error.message}}
+      }
       const sponsor = source.agency?null:findSponsor(source, register.sponsors);
       try { return { source, jobs: await pullSource(source, sponsor), error: null }; }
       catch (error) { return { source, jobs: [], error: error.message || "Source unavailable" }; }
@@ -514,11 +576,11 @@ module.exports = async function handler(req, res) {
       message: item.error,
     }));
     return res.status(200).json({
-      registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,1650),
+      registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,2300),
       feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]),
       checkedAt: new Date().toISOString(),
       registerSource: REGISTER_PAGE,
-      sourceCount: SOURCES.length,
+      sourceCount: sources.length,
       healthySourceCount: outcomes.filter((item) => !item.error).length,
       issues,
     });
