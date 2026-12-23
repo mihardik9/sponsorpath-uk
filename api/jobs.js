@@ -5,6 +5,29 @@ const ALLOWED_HOSTS = new Set(["job-boards.greenhouse.io", "boards.greenhouse.io
 // after checking its official careers page and matching its sponsor entity to GOV.UK.
 const SOURCES = [
   ...[
+    ["ashby","motorway","Motorway","Motorway Online Ltd"],
+    ["ashby","trainline","Trainline","Trainline.com Limited"],
+    ["ashby","lendable","Lendable","Lendable Ltd"],
+    ["ashby","loveholidays","loveholidays","We Love Holidays Limited"],
+    ["ashby","lottie","Lottie","Lottie Organisation Ltd"],
+    ["ashby","fundingcircle","Funding Circle","Funding Circle Limited"],
+    ["ashby","iwoca.co.uk","iwoca","iwoca Limited"],
+    ["ashby","GoHenry","GoHenry","GoHenry Limited"],
+    ["ashby","perplexity","Perplexity","Perplexity AI UK Limited"],
+    ["lever","zopa","Zopa","Zopa Bank Limited"],
+    ["lever","moonpay","MoonPay","MoonPay (UK) Limited"],
+    ["lever","kpler","Kpler","Kpler Ltd"],
+    ["lever","bazaarvoice","Bazaarvoice","Bazaarvoice Limited"],
+    ["workable","rail-delivery-group","Rail Delivery Group","Rail Delivery Group Limited"],
+    ["workable","quickrelease","Quick Release","Quick Release (Automotive) Limited"],
+    ["workable","ki-insurance","Ki Insurance","Ki Digital Services Limited"],
+    ["greenhouse","whalar","Whalar","Whalar Limited"],
+    ["greenhouse","wpp","WPP","WPP 2005 Limited"],
+    ["greenhouse","eucalyptus","Eucalyptus","Eucalyptus Healthcare UK Limited"],
+    ["greenhouse","addepar1","Addepar","Addepar UK Limited"],
+    ["greenhouse","tripledotstudios","Tripledot Studios","Tripledot Studios Limited"],
+    ["greenhouse","blockchain","Blockchain.com","Blockchain (GB) Limited"],
+    ["greenhouse","point72","Point72","Point72 Europe (London) LLP"],
     ["smart","Visa","Visa","Visa Europe Limited"],
     ["smart","PAConsulting","PA Consulting","PA Consulting Services Limited"],
     ["smart","SopraSteria","Sopra Steria","Sopra Steria Limited"],
@@ -50,7 +73,7 @@ const SOURCES = [
     ["smart","Ramboll3","Ramboll","Ramboll UK Limited"],
     ["smart","Wise","Wise","Wise Payments Limited"],
     ["smart","Experian","Experian","Experian Limited"]
-  ].map(([kind,board,employer,name],index)=>({itOnly:index<17,kind,board,employer,legalNames:[name,name.replace(/Limited$/i,"Ltd"),name.replace(/Ltd$/i,"Limited")],agency:false,
+  ].map(([kind,board,employer,name],index)=>({itOnly:index<40,kind,board,employer,legalNames:[name,name.replace(/Limited$/i,"Ltd"),name.replace(/Ltd$/i,"Limited")],agency:false,
     careerUrl:({workable:"https://apply.workable.com/",greenhouse:"https://job-boards.greenhouse.io/",ashby:"https://jobs.ashbyhq.com/",lever:"https://jobs.lever.co/",smart:"https://careers.smartrecruiters.com/"})[kind]+board})),
   {
     kind: "greenhouse",
@@ -244,7 +267,7 @@ function baseJob(source, sponsor, item, fields) {
     evidenceQuote: evidence === "stated" ? findEvidenceQuote(description) : "",
     level:level(fields.title,description),
     platform:({workable:"Workable",greenhouse:"Greenhouse",ashby:"Ashby",lever:"Lever",smart:"SmartRecruiters"})[source.kind],
-    description: summary(description).slice(0,1750),
+    description: summary(description).slice(0,1500),
     updatedAt: fields.updatedAt || null,
     publishedAt: fields.publishedAt || null,
     applyUrl: fields.url,
@@ -270,10 +293,10 @@ async function pullSource(source, sponsor) {
   }
   if(source.kind==="smart"){
     const root="https://api.smartrecruiters.com/v1/companies/"+source.board+"/postings";
-    const pages=await Promise.allSettled(["&q=analyst","&q=data","&q=software","&q=graduate",""].map(async q=>JSON.parse(await fetchText(root+"?country=gb&limit=100"+q,6500)).content));
+    const pages=await Promise.allSettled(["&q=data%20analyst","&q=analyst","&q=data","&q=software","&q=graduate",""].map(async q=>JSON.parse(await fetchText(root+"?country=gb&limit=100"+q,6500)).content));
     if(pages.every(x=>!x.value))throw Error("Board unavailable");
     const entries=[...new Map(pages.flatMap(x=>x.value||[]).map(j=>[j.id,j])).values()];
-    const picks=entries.filter(j=>j.location?.country?.toLowerCase()==="gb").sort((a,b)=>Number(tech.test(b.name))-Number(tech.test(a.name))||Number(level(b.name,"")==="Entry route")-Number(level(a.name,"")==="Entry route")||b.releasedDate.localeCompare(a.releasedDate)).slice(0,22);
+    const picks=entries.filter(j=>j.location?.country?.toLowerCase()==="gb").sort((a,b)=>Number(/data analyst|insight analyst|BI analyst/i.test(b.name))-Number(/data analyst|insight analyst|BI analyst/i.test(a.name))||Number(tech.test(b.name))-Number(tech.test(a.name))||Number(level(b.name,"")==="Entry route")-Number(level(a.name,"")==="Entry route")||b.releasedDate.localeCompare(a.releasedDate)).slice(0,22);
     const results=await Promise.allSettled(picks.map(async j=>{
       const d=JSON.parse(await fetchText(root+"/"+encodeURIComponent(j.id),5500));
       const description=Object.values(d.jobAd?.sections||{}).map(x=>x?.text).join(" ");
