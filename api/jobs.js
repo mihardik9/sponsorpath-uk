@@ -4,6 +4,36 @@ const ALLOWED_HOSTS = new Set(["job-boards.greenhouse.io", "boards.greenhouse.io
 // These are public job boards operated by the employers themselves. Add a board only
 // after checking its official careers page and matching its sponsor entity to GOV.UK.
 const SOURCES = [
+  ...[
+    ["greenhouse","monzo","Monzo","Monzo Bank Limited"],
+    ["greenhouse","graphcore","Graphcore","Graphcore Limited"],
+    ["greenhouse","deliveroo","Deliveroo","Roofoods Ltd"],
+    ["greenhouse","cloudflare","Cloudflare","Cloudflare Limited"],
+    ["greenhouse","arm","Arm","Arm Limited"],
+    ["greenhouse","canonical","Canonical","Canonical Group Limited"],
+    ["greenhouse","darktrace","Darktrace","Darktrace Limited"],
+    ["greenhouse","imc","IMC","IMC Trading UK Limited"],
+    ["greenhouse","janestreet","Jane Street","Jane Street Europe Limited"],
+    ["greenhouse","discord","Discord","Discord UK Limited"],
+    ["greenhouse","twilio","Twilio","Twilio UK Limited"],
+    ["greenhouse","datadog","Datadog","Datadog UK Limited"],
+    ["greenhouse","hubspot","HubSpot","HubSpot UK Holdings Limited"],
+    ["greenhouse","mongodb","MongoDB","MongoDB UK Limited"],
+    ["greenhouse","aderant","Aderant","Aderant Legal (UK) Limited"],
+    ["ashby","openai","OpenAI","OpenAI UK Ltd"],
+    ["ashby","linear","Linear","Linear Orbit UK Limited"],
+    ["ashby","synthesia","Synthesia","Synthesia Limited"],
+    ["ashby","elevenlabs","ElevenLabs","Eleven Labs Ltd"],
+    ["lever","palantir","Palantir","Palantir Technologies UK Ltd"],
+    ["lever","gocardless","GoCardless","GoCardless Ltd"],
+    ["lever","veeva","Veeva","Veeva Systems UK Limited"],
+    ["smart","AECOM2","AECOM","AECOM Limited"],
+    ["smart","TurnerTownsend","Turner & Townsend","Turner & Townsend Project Management Limited"],
+    ["smart","Ramboll3","Ramboll","Ramboll UK Limited"],
+    ["smart","Wise","Wise","Wise Payments Limited"],
+    ["smart","Experian","Experian","Experian Limited"]
+  ].map(([kind,board,employer,name])=>({kind,board,employer,legalNames:[name,name.replace(/Limited$/i,"Ltd"),name.replace(/Ltd$/i,"Limited")],agency:false,
+    careerUrl:({greenhouse:"https://job-boards.greenhouse.io/",ashby:"https://jobs.ashbyhq.com/",lever:"https://jobs.lever.co/",smart:"https://careers.smartrecruiters.com/"})[kind]+board})),
   {
     kind: "greenhouse",
     board: "intercom",
@@ -46,11 +76,11 @@ function clean(value = "") {
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&nbsp;|&#160;/gi, " ")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, decimal) => String.fromCodePoint(parseInt(decimal, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(Math.min(1114111,parseInt(hex, 16))))
+    .replace(/&#(\d+);/g, (_, decimal) => String.fromCodePoint(Math.min(1114111,parseInt(decimal, 10))))
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]*>/g, " ")
+    .replace(/<[^>]*>/g, " ").replace(/\s+([,.;!?])/g,"$1")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -106,7 +136,8 @@ async function getRegister() {
     if (!name) continue;
     const rating = ratingIndex >= 0 ? (row[ratingIndex] || "").trim() : "";
     const route = routeIndex >= 0 ? (row[routeIndex] || "").trim() : "";
-    const key = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if(route !== "Skilled Worker" || !/A rating/i.test(rating)) continue;
+    const key = normaliseName(name);
     const existing = sponsors.get(key);
     if (existing) {
       if (route && !existing.routes.includes(route)) existing.routes.push(route);
@@ -134,38 +165,43 @@ function inUk(location = "") {
 
 function linkIsFromSource(value, source) {
   try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || !ALLOWED_HOSTS.has(url.hostname)) return false;
-    if (source.kind === "greenhouse") return ["job-boards.greenhouse.io", "boards.greenhouse.io"].includes(url.hostname);
-    if (source.kind === "ashby") return url.hostname === "jobs.ashbyhq.com";
-    if (source.kind === "lever") return url.hostname === "jobs.lever.co";
-    return false;
-  } catch { return false; }
+    const u=new URL(value);
+    return u.protocol==="https:" && !u.username && !u.password &&
+      (source.kind==="smart" ? u.hostname==="jobs.smartrecruiters.com" :
+      ALLOWED_HOSTS.has(u.hostname)) && u.pathname.toLowerCase().startsWith("/"+source.board.toLowerCase()+"/");
+  } catch {return false}
 }
 
 function sponsorshipEvidence(text) {
-  const lower = clean(text).toLowerCase();
-  const no = /\b(no visa sponsorship|no sponsorship|does not sponsor|do not sponsor|don't sponsor|cannot sponsor|can't sponsor|unable to sponsor|not able to sponsor|will not sponsor|won't sponsor|sponsorship is not available|without sponsorship)\b/i;
-  if (no.test(lower)) return "excluded";
-  const yes = /\b(visa sponsorship (?:is )?(?:available|offered|provided)|sponsorship (?:is )?(?:available|offered|provided|considered)|we (?:can|will) sponsor|able to sponsor|consider sponsorship|sponsorship will be considered|sponsor visa applicants)\b/i;
-  return yes.test(lower) ? "stated" : "licensed-silent";
+  const t=text.replace(/[’]/g,"'").toLowerCase();
+  if (/\b(?:cannot|can’t|can't|not|unable|won't|don't|no|without|unavailable|ineligible)\b.{0,55}\bsponsor(?:ship|ing)?\b|\bsponsorship\b.{0,40}\b(?:not|unavailable|ineligible|cannot|isn't)\b|(?:must|already|need to|require).{0,32}(?:right to work|unrestricted work|authorised to work|authorized to work) in (?:the )?(?:uk|united kingdom)/i.test(t)) return "excluded";
+  if (positive.test(t)) return "stated";
+  return /visa sponsorship|work visa|sponsor.{0,16}visa|skilled worker visa|certificate of sponsorship/.test(t)?"excluded":"licensed-silent";
+}
+const positive=/\b(?:(?:we |company )(?:can|will|do|are able to) (?:also )?(?:offer |provide |support )?(?:visa sponsorship|sponsor (?:your |a |work |skilled worker )*visas?)|visa sponsorship (?:is |will be )?(?:available|offered|provided)|we (?:offer|provide) (?:uk )?visa sponsorship)\b/i;
+
+function employmentType(raw="", title="", description="") {
+  const t=raw+" "+title+" "+description.slice(0,2200);
+  if (/\b(ftc|fixed[- ]term|temporary role|\d+[- ]months? contract)\b/i.test(t)||/\b(contract|contractor|temporary|interim)\b/i.test(raw+" "+title)) return "Contract / temporary";
+  if (/\b(intern|internship|placement year)\b/i.test(raw+" "+title)) return "Internship";
+  if (/\bpermanent\b/i.test(t)) return "Permanent";
+  if (/part[- ]?time/i.test(t)) return "Part-time";
+  return /full[- ]?time/i.test(t)?"Full-time":"Type unspecified";
 }
 
-function employmentType(raw = "", title = "", description = "") {
-  const value = `${raw} ${title}`.toLowerCase();
-  if (/\b(contract|contractor|fixed[- ]term|temporary|interim)\b/.test(value)) return "Contract / temporary";
-  if (/\b(part[- ]time)\b/.test(value)) return "Part-time";
-  if (/\b(intern|internship)\b/.test(value)) return "Internship";
-  if (/\b(full[- ]time)\b/.test(value)) return "Full-time";
-  if (/\bcontract|fixed[- ]term|temporary|interim\b/i.test(description.slice(0, 1200))) return "Contract / temporary";
-  return "Permanent / type not stated";
+function level(title,text) {
+  const req=[...text.matchAll(/\b(\d{1,2})(?:\s*[-–to]+\s*\d+)?\+?\s*years?['’]?\s+(?:of )?(?:[a-z-]+ ){0,4}experience\b/gi)].map(m=>Number(m[1]));
+  if (/\b(senior|sr\.?|principal|staff|director|head of|lead|chief|vp|manager|architect)\b/i.test(title)&&!/assistant manager|junior|graduate/i.test(title)) return "Senior title";
+  if(req.length) return Math.max(...req)>2?"3+ years indicated":"0–2 years indicated";
+  if(/\b(graduate|junior|jr|trainee|apprentice\w*|intern\w*|placement|entry[- ]level|early careers?|school leaver)\b/i.test(title)||/no (?:prior |previous )?experience (?:is )?(?:required|necessary)/i.test(text)) return "Entry route";
+  return "Unclear";
 }
 
 function baseJob(source, sponsor, item, fields) {
-  const description = clean(fields.description || "").slice(0, 18000);
+  const description = clean(clean(fields.description || ""));
   const evidence = sponsorshipEvidence(`${fields.title} ${description}`);
-  if (evidence === "excluded") return null;
-  if (!inUk(fields.location || "")) return null;
+  if (!description || item.isListed===false || evidence === "excluded") return null;
+  if (!inUk(fields.location || "") || (/\b(?:USA|United States|Ontario|Massachusetts|Alabama|Australia|Canada|MA|AL|PA)\b/.test(fields.location)&&!/(England|United Kingdom|\bUK\b)/i.test(fields.location))) return null;
   if (!linkIsFromSource(fields.url || "", source)) return null;
   return {
     id: `${source.kind}:${source.board}:${fields.id}`,
@@ -179,7 +215,9 @@ function baseJob(source, sponsor, item, fields) {
     salary: clean(fields.salary || "") || "Not stated in the advert",
     evidence,
     evidenceQuote: evidence === "stated" ? findEvidenceQuote(description) : "",
-    description: description.slice(0, 1600),
+    level:level(fields.title,description),
+    platform:({greenhouse:"Greenhouse",ashby:"Ashby",lever:"Lever",smart:"SmartRecruiters"})[source.kind],
+    description: description.replace(/^.*?(?:about the role|the opportunity|your role|what you.ll do|the role |job description|we.re looking for|we are looking for)[: ]+/i,"").slice(0,2600),
     updatedAt: fields.updatedAt || null,
     publishedAt: fields.publishedAt || null,
     applyUrl: fields.url,
@@ -191,11 +229,24 @@ function baseJob(source, sponsor, item, fields) {
 
 function findEvidenceQuote(description) {
   const plain = clean(description);
+  const hit=plain.search(positive); if(hit>=0)return plain.slice(Math.max(0,hit-45),hit+135);
   const match = plain.match(/.{0,110}(?:visa sponsorship|sponsor visa|sponsorship available|sponsorship offered|consider sponsorship).{0,150}/i);
   return match ? match[0].trim() : "The advert mentions visa sponsorship.";
 }
 
 async function pullSource(source, sponsor) {
+  if(source.kind==="smart"){
+    const root="https://api.smartrecruiters.com/v1/companies/"+source.board+"/postings";
+    const entries=JSON.parse(await fetchText(root+"?country=gb&limit=100",6500)).content;
+    const picks=entries.filter(j=>j.location?.country?.toLowerCase()==="gb").sort((a,b)=>Number(level(b.name,"")==="Entry route")-Number(level(a.name,"")==="Entry route")||b.releasedDate.localeCompare(a.releasedDate)).slice(0,10);
+    const results=await Promise.allSettled(picks.map(async j=>{
+      const d=JSON.parse(await fetchText(root+"/"+encodeURIComponent(j.id),5500));
+      const description=Object.values(d.jobAd?.sections||{}).map(x=>x?.text).join(" ");
+      return baseJob(source,sponsor,d,{id:j.id,title:j.name,description,location:[j.location.city,"UK"].join(", "),type:j.typeOfEmployment?.label,url:d.postingUrl||"https://jobs.smartrecruiters.com/"+source.board+"/"+j.id,publishedAt:j.releasedDate});
+    }));
+    if(picks.length&&results.every(x=>x.status==="rejected"))throw Error("Details unavailable");
+    return results.map(x=>x.value).filter(Boolean);
+  }
   let url;
   if (source.kind === "greenhouse") url = `https://boards-api.greenhouse.io/v1/boards/${source.board}/jobs?content=true`;
   else if (source.kind === "ashby") url = `https://api.ashbyhq.com/posting-api/job-board/${source.board}?includeCompensation=true`;
@@ -215,14 +266,14 @@ async function pullSource(source, sponsor) {
       location: item.location?.name || "",
       url: item.absolute_url,
       description: item.content || "",
-      updatedAt: item.updated_at,
+      publishedAt:item.first_published, updatedAt: item.updated_at,
       type: item.employment_type || "",
       salary: item.metadata?.find?.((m) => /salary|compensation/i.test(m.name || ""))?.value || "",
     } : source.kind === "ashby" ? {
       id: item.id,
       title: item.title,
       location: [item.location, ...(item.secondaryLocations || []).map((l) => l.location)].filter(Boolean).join(" · "),
-      url: item.applyUrl || item.jobUrl,
+      url: item.jobUrl || item.applyUrl,
       description: item.descriptionPlain || item.descriptionHtml || "",
       publishedAt: item.publishedAt,
       type: item.employmentType || "",
@@ -231,8 +282,8 @@ async function pullSource(source, sponsor) {
       id: item.id,
       title: item.text,
       location: item.categories?.location || "",
-      url: item.applyUrl || item.hostedUrl,
-      description: item.descriptionPlain || item.description || "",
+      url: item.hostedUrl || item.applyUrl,
+      description: [item.descriptionPlain||item.description,...(item.lists||[]).map(x=>x.content), item.additionalPlain||item.additional].join(" "),
       publishedAt: item.createdAt ? new Date(item.createdAt).toISOString() : null,
       type: item.categories?.commitment || "",
       salary: item.salaryRange?.currency ? `${item.salaryRange.currency} ${item.salaryRange.min}–${item.salaryRange.max}` : "",
@@ -244,7 +295,7 @@ async function pullSource(source, sponsor) {
 }
 
 module.exports = async function handler(req, res) {
-  res.setHeader("Cache-Control", "s-maxage=900, stale-while-revalidate=1800");
+  res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=180");
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
@@ -266,7 +317,8 @@ module.exports = async function handler(req, res) {
       message: item.error,
     }));
     return res.status(200).json({
-      jobs: unique,
+      jobs: unique.slice(0,900),
+      feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]),
       checkedAt: new Date().toISOString(),
       registerSource: REGISTER_PAGE,
       sourceCount: SOURCES.length,
