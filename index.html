@@ -42,7 +42,7 @@ details{margin:12px 0}summary{cursor:pointer;color:#165b98}.job{border-top:4px s
         <label class="field"><span aria-hidden="true">⌖</span><input id="location" type="search" placeholder="City or location" aria-label="City or location"></label>
         <button class="primary" type="submit">Search jobs</button>
       </form>
-<div id="quick"></div><p class="scope"><label><input type="checkbox" id="trust"> NHS trusts only</label> · <a href="#families">Which titles are included?</a></p>
+<div id="quick"></div><p class="scope"><a href="/?role=data&amp;days=all#jobs">See data analyst roles across all dates</a></p><p class="scope"><label><input type="checkbox" id="trust"> NHS trusts only</label> · <a href="#families">Which titles are included?</a></p>
       <div class="evidence" role="group" aria-label="Sponsorship evidence filter">
         <button type="button" data-evidence="stated" aria-pressed="false"><strong>Sponsorship stated</strong><small>The advert offers visa sponsorship. Check eligibility.</small></button>
         <button type="button" data-evidence="considered" aria-pressed="false"><strong>Sponsorship considered</strong><small>The advert welcomes applicants who need sponsorship.</small></button>
@@ -89,7 +89,7 @@ details{margin:12px 0}summary{cursor:pointer;color:#165b98}.job{border-top:4px s
     const words=t=>String(t||'').toLowerCase().replace(/\bml\b/g,'machine learning').replace(/\bai\b/g,'artificial intelligence').replace(/\bswe\b/g,'software engineer').replace(/\bqa\b/g,'quality assurance').replace(/\bjr\b/g,'junior').replace(/\bengineering\b/g,'engineer').match(/[a-z0-9+#]+/g)||[];
     const fields=['query','location','skill','type-filter','experience','platform','age','order'];
     const categories={
-      data:['Data Analyst',/\b(?:data|insights?|business intelligence|BI|reporting|analytics|information|performance|product|digital|marketing|customer|workforce|informatics|power bi)\b.*\banalysts?\b|\banalyst\b.*\b(?:data|analytics|reporting|insights?|BI|business intelligence)\b/i],
+      data:['Data Analyst',/\b(?:data|insights?|business intelligence|BI|reporting|analytics|information|performance|product|digital|marketing|customer|workforce|informatics|power bi)\b(?: and performance| insights?| quality| visualisation| analytics| reporting)?[ -]+analysts?\b|\banalyst\b.*\b(?:data|analytics|reporting|insights?|BI|business intelligence)\b/i],
       analyst:['Analyst',/\banalysts?\b/i],
       devops:['DevOps',/\b(dev[ -]?ops|site reliability|sre|platform engineer\w*|cloud (?:infrastructure )?engineer\w*|infrastructure engineer\w*)\b/i],
       engineer:['Data Engineer',/\b(?:data|analytics|etl|big data) (?:platform |warehouse |solutions? )?engineer\w*\b|\b(?:etl|data warehouse|BI|SQL) developer|software engineer.{0,12}data platform/i],
