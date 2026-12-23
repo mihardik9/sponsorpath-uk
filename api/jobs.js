@@ -321,7 +321,7 @@ function baseJob(source, sponsor, item, fields) {
     publishedAt: fields.publishedAt || null,
     applyUrl: fields.url,
     sourceUrl: source.careerUrl,
-    discovered:source.discovered,sector:source.sector,
+    discovered:source.discovered,sector:source.sector,groupBoard:source.group,
     sourceName: source.agency ? `${source.employer} staffing advert` : `${source.employer} careers page`,
     agency: source.agency,
   };
@@ -395,6 +395,10 @@ async function pullSource(source, sponsor) {
       salary: item.salaryRange?.currency ? `${item.salaryRange.currency} ${item.salaryRange.min}–${item.salaryRange.max}` : "",
     };
     const job = baseJob(source, sponsor, item, fields);
+    if(job&&source.requireEntity){
+      const key=text=>' '+normaliseName(clean(clean(text))).replace(/\blimited\b/g,'ltd')+' ';
+      if(!key(fields.description||'').includes(key(source.employer)))continue;
+    }
     if (job) jobs.push(job);
   }
   return jobs;
@@ -674,7 +678,7 @@ async function publicJobs(sponsors){
 // Store compressed JSON to stay below the runtime cache item limit.
 const {gzipSync,gunzipSync}=require('node:zlib');
 const windowMs=3*60*60*1000;
-const cacheKey='sponsorpath-jobs-discovery-1';
+const cacheKey='sponsorpath-jobs-discovery-2';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -726,7 +730,7 @@ const companyPages=[
   ['TrueLayer','https://www.truelayer.com/careers/','truelayer','TrueLayer Limited','finance'],
   ['Freetrade','https://www.freetrade.io/careers','freetrade','Freetrade Limited','finance'],
   ['Deliveroo','https://careers.deliveroo.co.uk/join-the-team/','deliveroo','Roofoods Ltd','retail'],
-  ['Octopus Energy','https://octopus.energy/careers/','octopusenergy|octoenergy','Octopus Energy Limited','engineering']
+  ['Octopus Energy Group','https://octopus.energy/careers/','octopusenergy|octoenergy','Octopus Energy Limited','engineering']
 ];
 const tenants={greenhouse:['job-boards.greenhouse.io','boards.greenhouse.io','job-boards.eu.greenhouse.io'],ashby:['jobs.ashbyhq.com'],lever:['jobs.lever.co'],workable:['apply.workable.com']};
 function directLink(value,source){
@@ -746,7 +750,7 @@ async function officialBoard([employer,careerUrl,allowed,legal,sector]){
     const host=m[1].toLowerCase(),board=m[2];
     const kind=Object.keys(tenants).find(k=>tenants[k].includes(host));
     if(!kind||!allowed.split('|').includes(board.toLowerCase()))continue;
-    return {kind,board,employer,careerUrl,legalNames:[legal,legal.replace(/ Ltd$/,' Limited'),legal.replace(/ Limited$/,' Ltd')],sector,agency:false,discovered:'careers'};
+    return {kind,board,employer,careerUrl,legalNames:[legal,legal.replace(/ Ltd$/,' Limited'),legal.replace(/ Limited$/,' Ltd')],sector,agency:false,group:employer==='Octopus Energy Group',discovered:'careers'};
   }
 }
 function sponsorCandidates(sponsors){
@@ -760,7 +764,7 @@ function sponsorCandidates(sponsors){
   return [...candidates].filter(x=>x[1]);
 }
 async function discover(sponsors){
-  const slot=Math.floor(Date.now()/windowMs),key='employer-discovery-1';
+  const slot=Math.floor(Date.now()/windowMs),key='employer-discovery-2';
   let store,previous;
   try{store=(await import('@vercel/functions')).getCache();previous=await store.get(key)}catch{}
   if(previous?.slot===slot&&Array.isArray(previous.sources))return previous;
@@ -783,8 +787,12 @@ async function discover(sponsors){
       const data=await res.json();
       // Never infer the registered entity from a similar trading name.
       const legal=x=>normaliseName(x).replace(/ limited$/,' ltd');
-      if(typeof data.name!=='string'||legal(data.name)!==legal(name))return;
-      add({kind:'greenhouse',board,employer:name,legalNames:[name],careerUrl:'https://job-boards.greenhouse.io/'+board,agency:false,discovered:'register',slot});
+      if(typeof data.name!=='string')return;
+      const same=legal(data.name)===legal(name);
+      // A short brand is insufficient on its own. Require the full legal name in each advert.
+      const brand=legal(name).replace(/ (ltd|plc)$/,'');
+      if(!same&&(brand.length<7||legal(data.name)!==brand))return;
+      add({kind:'greenhouse',board,employer:name,legalNames:[name],careerUrl:'https://job-boards.greenhouse.io/'+board,agency:false,discovered:'register',requireEntity:!same,slot});
     }));
   }
   for(const result of await pages)add(result.value);
@@ -811,7 +819,7 @@ async function collect(){
     const discovery=await extra;
     const added=await Promise.all(discovery.sources.map(async source=>{
       try{
-        const jobs=await pullSource(source,findSponsor(source,register.sponsors));
+        const jobs=await pullSource(source,source.group?null:findSponsor(source,register.sponsors));
         return {source,jobs:jobs.filter(j=>j&&directLink(j.applyUrl,source)&&!/on behalf of (our|a) client|our client is (hiring|seeking|looking)/i.test(j.description))};
       }catch{return {source,jobs:[],error:'Employer feed unavailable'}}
     }));
