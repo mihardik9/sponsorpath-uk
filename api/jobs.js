@@ -237,6 +237,7 @@ function inUk(location = "") {
 }
 
 function linkIsFromSource(value, source) {
+  if(source.discovered)return directLink(value,source);
   try {
     const u=new URL(value);
     if(source.kind==="greenhouse"&&u.protocol==="https:"&&({"www.janestreet.com":"janestreet","www.mongodb.com":"mongodb","www.cloudflare.com":"cloudflare"})[u.hostname]===source.board)return true;
@@ -320,6 +321,7 @@ function baseJob(source, sponsor, item, fields) {
     publishedAt: fields.publishedAt || null,
     applyUrl: fields.url,
     sourceUrl: source.careerUrl,
+    discovered:source.discovered,sector:source.sector,
     sourceName: source.agency ? `${source.employer} staffing advert` : `${source.employer} careers page`,
     agency: source.agency,
   };
@@ -672,7 +674,7 @@ async function publicJobs(sponsors){
 // Store compressed JSON to stay below the runtime cache item limit.
 const {gzipSync,gunzipSync}=require('node:zlib');
 const windowMs=3*60*60*1000;
-const cacheKey='sponsorpath-jobs-v1';
+const cacheKey='sponsorpath-jobs-discovery-1';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -710,11 +712,94 @@ async function refresh(){
     return {...previous,snapshot:'fallback',issues:[...previous.issues,{source:'Collection',message:'Last known results shown after a failed refresh'}]};
   }
 }
+
+// The only external discovery inputs are GOV.UK and fixed official careers pages.
+// A link can select a tenant on a supported application host, never a fetch host.
+const companyPages=[
+  ['Cleo','https://web.meetcleo.com/uk/careers','cleo','Cleo AI Limited','finance'],
+  ['LHV Bank','https://www.lhv.com/about/careers','lhvuk|lhvbank','LHV Bank Limited','finance'],
+  ['GoCardless','https://gocardless.com/careers/','gocardless','GoCardless Ltd','finance'],
+  ['Capital on Tap','https://www.capitalontap.com/en/careers/','capitalontap','New Wave Capital Limited','finance'],
+  ['Ebury','https://ebury.com/company/careers/job-board','ebury','Ebury Partners UK Limited','finance'],
+  ['Marshmallow','https://www.marshmallow.com/careers','marshmallow','Marshmallow Financial Services Limited','finance'],
+  ['Monument Bank','https://www.monument.co/careers','monument|monumentbank','Monument Bank Limited','finance'],
+  ['TrueLayer','https://www.truelayer.com/careers/','truelayer','TrueLayer Limited','finance'],
+  ['Freetrade','https://www.freetrade.io/careers','freetrade','Freetrade Limited','finance'],
+  ['Deliveroo','https://careers.deliveroo.co.uk/join-the-team/','deliveroo','Roofoods Ltd','retail'],
+  ['Octopus Energy','https://octopus.energy/careers/','octopusenergy|octoenergy','Octopus Energy Limited','engineering']
+];
+const tenants={greenhouse:['job-boards.greenhouse.io','boards.greenhouse.io','job-boards.eu.greenhouse.io'],ashby:['jobs.ashbyhq.com'],lever:['jobs.lever.co'],workable:['apply.workable.com']};
+function directLink(value,source){
+  try{
+    const u=new URL(value),parts=u.pathname.split('/');
+    if(u.protocol!=='https:'||u.username||u.password||u.port||!tenants[source.kind]?.includes(u.hostname)||parts[1]?.toLowerCase()!==source.board.toLowerCase())return false;
+    const path=parts.slice(2).join('/');
+    return source.kind==='greenhouse'?/^jobs\/\d+\/?$/.test(path):source.kind==='workable'?/^j\/[a-z0-9]+\/?$/i.test(path):/^[a-f0-9-]{32,36}\/?$/i.test(path);
+  }catch{return false}
+}
+const boardKey=s=>s.kind+':'+s.board.toLowerCase();
+async function officialBoard([employer,careerUrl,allowed,legal,sector]){
+  const res=await fetch(careerUrl,{redirect:'error',signal:AbortSignal.timeout(4200)});
+  if(!res.ok||!res.headers.get('content-type')?.includes('text/html'))return;
+  const html=(await res.text()).slice(0,1800000);
+  for(const m of html.matchAll(/<(?:a|iframe)\b[^>]*?\s(?:href|src)=["']https:\/\/([a-z0-9.-]+)\/([a-z0-9._-]{2,64})(?=[/?#"'])/gi)){
+    const host=m[1].toLowerCase(),board=m[2];
+    const kind=Object.keys(tenants).find(k=>tenants[k].includes(host));
+    if(!kind||!allowed.split('|').includes(board.toLowerCase()))continue;
+    return {kind,board,employer,careerUrl,legalNames:[legal,legal.replace(/ Ltd$/,' Limited'),legal.replace(/ Limited$/,' Ltd')],sector,agency:false,discovered:'careers'};
+  }
+}
+function sponsorCandidates(sponsors){
+  const candidates=new Map();
+  for(const {name} of sponsors.values()){
+    if(!/^[a-z0-9 &.-]{5,52}$/i.test(name)||!/(software|technolog|digital|fintech|analytics|payments|games|gaming|cyber|robotics|cloud|biotech|bank |data |healthtech)/i.test(name)||/recruit|staffing|hiring|jobs|portal|careers|talent|employment|placement|agency|resourc|outsourc|headhunt|sponsor|manpower|personnel|selection/i.test(name))continue;
+    const board=name.toLowerCase().replace(/ (limited|ltd\.?|plc)$/,'').replace(/[^a-z0-9]/g,'');
+    if(board.length<6||board.length>30)continue;
+    candidates.set(board,candidates.has(board)?null:name);
+  }
+  return [...candidates].filter(x=>x[1]);
+}
+async function discover(sponsors){
+  const slot=Math.floor(Date.now()/windowMs),key='employer-discovery-1';
+  let store,previous;
+  try{store=(await import('@vercel/functions')).getCache();previous=await store.get(key)}catch{}
+  if(previous?.slot===slot&&Array.isArray(previous.sources))return previous;
+  const known=new Set(SOURCES.map(boardKey)),found=[];
+  function add(s){if(!s||known.has(boardKey(s)))return;known.add(boardKey(s));found.push(s)}
+  const pages=Promise.allSettled(companyPages.map(officialBoard));
+  const pool=sponsorCandidates(sponsors),batch=16;
+  const prior=(previous?.sources||[]).filter(s=>s.discovered==='register'&&sponsors.has(normaliseName(s.employer))&&slot-s.slot<56);
+  const start=(previous?.cursor||0)%Math.max(1,pool.length);
+  const sample=pool.slice(start,start+batch);
+  const stop=Date.now()+4800;
+  let checked=0,visited=0;
+  for(let i=0;i<sample.length&&Date.now()<stop;i+=4){
+    await Promise.allSettled(sample.slice(i,i+4).map(async ([board,name])=>{
+      visited++;if(known.has('greenhouse:'+board))return;
+      checked++;
+      const url='https://boards-api.greenhouse.io/v1/boards/'+board;
+      const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(1400)});
+      if(!res.ok)return;
+      const data=await res.json();
+      // Never infer the registered entity from a similar trading name.
+      const legal=x=>normaliseName(x).replace(/ limited$/,' ltd');
+      if(typeof data.name!=='string'||legal(data.name)!==legal(name))return;
+      add({kind:'greenhouse',board,employer:name,legalNames:[name],careerUrl:'https://job-boards.greenhouse.io/'+board,agency:false,discovered:'register',slot});
+    }));
+  }
+  for(const result of await pages)add(result.value);
+  prior.forEach(add);
+  const result={slot,cursor:pool.length?(start+visited)%pool.length:previous?.cursor||0,checked,pages:companyPages.length,sources:found.slice(0,40)};
+  if(sponsors.size&&store)try{await store.set(key,result,{ttl:604800})}catch{}
+  return result;
+}
+
 async function collect(){
     const register = await getRegister().catch(()=>({sponsors:new Map(),unavailable:true}));
     const nhs=trusts(register.sponsors).catch(e=>({jobs:[],stats:{errors:[e.message]}}));
+    const extra=discover(register.sponsors).catch(()=>({sources:[],checked:0,pages:0}));
     const sources=[...SOURCES,{kind:"public",employer:"Jobs Go Public"}];
-    const outcomes = await Promise.all(sources.map(async (source) => {
+    const regular = Promise.all(sources.map(async (source) => {
       if(source.kind==='public'){
         const checked=checkedPublicJobs(register.sponsors);
         try{return {source,jobs:[...checked,...await publicJobs(register.sponsors)]}}catch(error){return {source,jobs:checked,error:'Using reviewed listings only. '+error.message}}
@@ -723,6 +808,15 @@ async function collect(){
       try { return { source, jobs: await pullSource(source, sponsor), error: null }; }
       catch (error) { return { source, jobs: [], error: error.message || "Source unavailable" }; }
     }));
+    const discovery=await extra;
+    const added=await Promise.all(discovery.sources.map(async source=>{
+      try{
+        const jobs=await pullSource(source,findSponsor(source,register.sponsors));
+        return {source,jobs:jobs.filter(j=>j&&directLink(j.applyUrl,source)&&!/on behalf of (our|a) client|our client is (hiring|seeking|looking)/i.test(j.description))};
+      }catch{return {source,jobs:[],error:'Employer feed unavailable'}}
+    }));
+    const outcomes=await regular;
+    sources.push(...discovery.sources);outcomes.push(...added);
     const trust=await nhs;
     const jobs = trust.jobs.concat(outcomes.flatMap(o=>o.jobs.filter(Boolean)));
     const unique = [...new Map(jobs.map((job) => [job.applyUrl.split(/[?#]/)[0].replace(/\/$/,''), job])).values()]
@@ -732,6 +826,7 @@ async function collect(){
       message: item.error,
     }));
     return {
+      discovery:{checked:discovery.checked,pages:discovery.pages,boards:added.length},
       registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,2300),
       feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]),
       checkedAt: new Date().toISOString(),
