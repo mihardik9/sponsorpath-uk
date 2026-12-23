@@ -30,6 +30,9 @@ details{margin:12px 0}summary{cursor:pointer;color:#165b98}.job{border-top:4px s
 .shell.results{padding-block:12px 32px}.bar,.count-wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.bar{margin-bottom:12px}.count-wrap{margin-right:auto}.count-wrap h2{font-size:22px;margin:0}.count-wrap span{font-size:14px;color:#465969}#cv-options .filters{margin:0 0 10px;max-width:none}#cv-options label.cv-button{margin:0}.cv-note.visible{font-size:14px;text-align:left;margin:6px 0 12px}.job-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.job{min-width:0;padding:16px;overflow-wrap:anywhere}.job .badges{gap:5px;margin-bottom:10px}.job .badge{font-size:12px;padding:3px 6px;line-height:1.3;white-space:normal}.job h3{font-size:19px}.job .meta,.job .company,.job .salary,.job .job-description{margin:0 0 7px;line-height:1.42}.job .job-description{font-size:14px}.card-bottom{gap:7px;font-size:14px}.card-bottom .statusline{font-size:12px}.job-list>.empty,.job-list>.error{grid-column:1/-1}.job .card-bottom button{padding:6px 9px}#pages{margin-top:20px}.last-checked{margin:8px 0;text-align:left}
 @media(max-width:1099px){.job-list{grid-template-columns:repeat(2,minmax(0,1fr))}.main-picks{grid-template-columns:repeat(4,minmax(0,1fr))}.more-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.main-picks .reset{justify-self:start}.main-picks .action{width:100%}}
 @media(max-width:720px){.job-list{grid-template-columns:1fr}.nav{height:51px}.shell.hero{padding-block:11px}.search,.main-picks,.more-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.search{grid-template-columns:minmax(0,1fr) auto}.search .field:first-child{grid-column:1/-1}.search .primary{padding:6px 12px}.field{padding:0 9px}.main-picks .reset{display:none}#reset-mobile{display:block}.count-wrap{width:100%;gap:6px}.count-wrap span{font-size:12px}.count-wrap h2{font-size:18px}.bar{gap:7px}.bar .action,#order{font-size:13px;min-height:36px;padding:6px 8px}.bar .reset{margin-left:auto;padding:5px}.pick{font-size:12px}.pick select,#quick{font-size:14px;padding:6px}.shell.results{padding-top:9px}.job{padding:14px}}
+
+#jr-panel{width:min(760px,94vw);max-height:85vh;border:0;border-radius:12px;padding:0;color:#142f47;box-shadow:0 15px 50px #1235;font-size:14px}
+#jr-panel::backdrop{background:#10263c88}#jr-panel header{background:white;position:sticky;top:0;padding:14px 18px;border-bottom:1px solid #cbd6df}#jr-panel h2{font-size:20px;margin:0}#jr-panel p{margin:5px 0}#jr-panel form{float:right;margin-left:6px}#jr-panel select{max-width:100%;padding:6px;border:1px solid #9bacba;border-radius:5px}#jr-status{padding:10px 18px;background:#edf6ff}#jr-list{margin:0;padding:0;list-style:none}#jr-list li{padding:12px 18px;border-bottom:1px solid #dde5ec;overflow-wrap:anywhere}#jr-list a{display:block;font-size:16px;font-weight:700}#jr-panel footer{padding:14px 18px;background:white;color:inherit}
 </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://unpkg.com/mammoth@1.9.0/mammoth.browser.min.js" defer></script>
@@ -58,7 +61,7 @@ details{margin:12px 0}summary{cursor:pointer;color:#165b98}.job{border-top:4px s
 <div id="chosen"></div><span id="guidance" role="status" class="screenreader"></span>
 </section>
 <section class="shell results" id="jobs" aria-labelledby="results-title">
-<div class="bar"><div class="count-wrap"><h2 id="results-title">Jobs</h2><span id="result-count" aria-live="polite">Checking sources…</span></div><button type="button" class="action" id="cv-toggle" aria-expanded="false" aria-controls="cv-options">Match CV</button><select id="order" aria-label="Sort by"><option value="">Early careers first</option><option value="recent">Newest posted</option><option value="match">Best match</option></select><button class="reset" type="button" id="reset-mobile">Reset</button></div>
+<div class="bar"><div class="count-wrap"><h2 id="results-title">Jobs</h2><span id="result-count" aria-live="polite">Checking sources…</span></div><button type="button" class="action" id="jr-open" aria-haspopup="dialog">Jobright.ai</button><button type="button" class="action" id="cv-toggle" aria-expanded="false" aria-controls="cv-options">Match CV</button><select id="order" aria-label="Sort by"><option value="">Early careers first</option><option value="recent">Newest posted</option><option value="match">Best match</option></select><button class="reset" type="button" id="reset-mobile">Reset</button></div>
 <div id="cv-options" hidden><div class="filters"><label class="filters cv-button" for="cv-file">Upload CV to match roles <input id="cv-file" type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"></label>
         <button type="button" id="remove-cv" hidden>Clear CV</button>
         <details id="paste-panel"><summary>Paste CV text</summary><p>Include a role title and examples of work you completed. Leave out contact details. Text stays in this browser.</p><textarea aria-label="CV experience" id="experience-text" autocomplete="off" spellcheck="false" rows="5" maxlength="150000"></textarea><button id="compare-text" type="button">Compare experience</button></details>
@@ -266,5 +269,56 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     $('reset-mobile').onclick=()=>$('clear-filters').click();
     loadJobs();
   </script>
+<dialog id="jr-panel" aria-labelledby="jr-heading">
+<header><form method="dialog"><button class="action">Close</button></form><h2 id="jr-heading">Jobright.ai · UK early careers</h2>
+<p>Separate from your search and CV match. Dates come from Jobright’s lists. Check availability and sponsorship with the employer.</p>
+<select id="jr-type" aria-label="Jobright category"><option value="">All UK leads</option><option>Data analysis</option><option>Software engineering</option><option>Internships</option></select></header>
+<div id="jr-status" role="status"></div><ul id="jr-list"></ul>
+<footer><button class="action" id="jr-reload" type="button">Refresh</button> &nbsp; <a href="https://github.com/jobright-ai" target="_blank" rel="noopener noreferrer">Jobright public lists ↗</a></footer>
+</dialog>
+<script>
+(()=>{
+ const el=id=>document.getElementById('jr-'+id),panel=el('panel'),list=el('list'),status=el('status'),category=el('type');
+ const feeds=['Data-Analysis-New-Grad','Software-Engineer-New-Grad','Data-Analysis-Internship','Software-Engineer-Internship'];
+ let entries=[],success=0,last=0;
+ function parse(text,feed,today){
+   const rows=[];let employer='',table=false;
+   for(const line of text.split(/\r?\n/)){
+     if(!line.startsWith('|')){employer='';continue}
+     const [,company,job,place,,date]=line.split('|').map(s=>s.trim());
+     if(!date)continue;
+     if(!company.includes('↳'))employer=company.match(/\[([^\]]+)\]/)?.[1]||company.replace(/\*/g,'');
+     const m=job.match(/\[([^\]]+)\]\(https:\/\/jobright\.ai\/jobs\/info\/([a-f0-9]{24})(?:\?[^)]*)?\)/i);
+     if(!m)continue;table=true;
+     if(!employer||!/(?:^|,\s*)(?:United Kingdom|UK)$/i.test(place)||! /^[A-Z][a-z]{2} \d{1,2}$/.test(date))continue;
+     const year=new Date(today).getUTCFullYear();
+     const stamp=[year,year-1].map(y=>Date.parse(date+' '+y+' 00:00:00 GMT')).find(d=>d<=today&&today-d<7*86400000);
+     if(!stamp)continue;
+     rows.push({employer,title:m[1],id:m[2],place,stamp,date,group:feed.startsWith('Data')?'Data analysis':'Software engineering',intern:feed.endsWith('Internship')});
+   }
+   if(!table)throw Error('List format unavailable');return rows;
+ }
+ function show(){
+   const filtered=entries.filter(r=>!category.value||(category.value==='Internships'?r.intern:r.group===category.value));
+   list.replaceChildren();status.textContent=success?filtered.length+' UK leads · last 7 days · '+success+'/4 lists loaded'+(success<4?' · Partial results':''):'Jobright lists unavailable. Try Refresh or open the public lists below.';
+   for(const r of filtered){const item=document.createElement('li'),link=document.createElement('a');link.href='https://jobright.ai/jobs/info/'+r.id;link.target='_blank';link.rel='noopener noreferrer';link.textContent=r.title+' ↗';item.append(link,r.employer+' · '+r.place+' · '+r.date+' · '+(r.intern?'Internship':'Graduate list'));list.append(item)}
+ }
+ async function load(){
+   if(el('reload').disabled)return;
+   el('reload').disabled=true;category.disabled=true;status.textContent='Checking Jobright’s public lists…';list.replaceChildren();
+   try{
+     const today=Date.parse(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London'}).format(new Date())+'T00:00:00Z');
+     const results=await Promise.allSettled(feeds.map(async feed=>{
+       const response=await fetch('https://raw.githubusercontent.com/jobright-ai/2026-'+feed+'/master/README.md',{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(9000),cache:'no-cache'});
+       if(!response.ok)throw Error('List unavailable');return parse(await response.text(),feed,today);
+     }));
+     const loaded=results.filter(r=>r.status==='fulfilled');success=loaded.length;
+     const seen=new Set();entries=loaded.flatMap(r=>r.value).sort((a,b)=>b.stamp-a.stamp).filter(r=>{const key=[r.employer,r.title,r.place].join('|').toLowerCase();if(seen.has(key)||seen.has(r.id))return false;seen.add(key);seen.add(r.id);return true});
+     last=success===4?Date.now():0;show();
+   }catch{status.textContent='Jobright is unavailable. See public lists below.'}finally{el('reload').disabled=false;category.disabled=false}
+ }
+ el('open').onclick=()=>{panel.showModal();if(Date.now()-last>300000)load()};category.onchange=show;el('reload').onclick=load;
+})();
+</script>
 </body>
 </html>
