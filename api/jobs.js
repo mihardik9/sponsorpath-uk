@@ -5,23 +5,20 @@ const ALLOWED_HOSTS = new Set(["job-boards.greenhouse.io", "boards.greenhouse.io
 // after checking its official careers page and matching its sponsor entity to GOV.UK.
 const SOURCES = [
   ...[
+    ["smart","Visa","Visa","Visa Europe Limited"],
+    ["smart","PAConsulting","PA Consulting","PA Consulting Services Limited"],
+    ["smart","SopraSteria","Sopra Steria","Sopra Steria Limited"],
+    ["smart","CulinaGroup","Culina","Culina Logistics Limited"],
+    ["smart","NECSWS","NEC","NEC Software Solutions UK Limited"],
+    ["smart","Sportradar","Sportradar","Sportradar UK Limited"],
+    ["smart","ThirdBridge","Third Bridge","Third Bridge Group Limited"],
     ["smart","Version1","Version 1","Version 1 Solutions Limited"],
     ["smart","Entain","Entain","Entain Marketing (UK) Limited"],
     ["smart","Playtech","Playtech","Playtech Software Limited"],
-    ["smart","ASOS","ASOS","ASOS.com Limited"],
     ["smart","LegalAndGeneral","Legal & General","Legal & General Resources Limited"],
-    ["smart","PublicisGroupe","Publicis","Publicis Groupe UK Limited"],
     ["smart","Endava","Endava","Endava (UK) Limited"],
     ["workable","iwoca","iwoca","iwoca Limited"],
-    ["workable","capital-on-tap","Capital on Tap","New Wave Capital Limited"],
-    ["greenhouse","clearscore","ClearScore","Clear Score Technology Limited"],
-    ["greenhouse","marshmallow","Marshmallow","Marshmallow Financial Services Limited"],
-    ["greenhouse","thoughtmachine","Thought Machine","Thought Machine Group Limited"],
-    ["greenhouse","checkout","Checkout.com","Checkout Ltd"],
-    ["greenhouse","doctolib","Doctolib","Doctolib Limited"],
-    ["greenhouse","trainline","Trainline","Trainline.com Limited"],
     ["greenhouse","wise","Wise","Wise Payments Limited"],
-    ["ashby","tide","Tide","Tide Platform Limited"],
     ["ashby","multiverse","Multiverse","Multiverse Group Limited"],
     ["ashby","quantexa","Quantexa","Quantexa Limited"],
     ["workable","quantexa","Quantexa","Quantexa Limited"],
@@ -53,7 +50,7 @@ const SOURCES = [
     ["smart","Ramboll3","Ramboll","Ramboll UK Limited"],
     ["smart","Wise","Wise","Wise Payments Limited"],
     ["smart","Experian","Experian","Experian Limited"]
-  ].map(([kind,board,employer,name])=>({kind,board,employer,legalNames:[name,name.replace(/Limited$/i,"Ltd"),name.replace(/Ltd$/i,"Limited")],agency:false,
+  ].map(([kind,board,employer,name],index)=>({itOnly:index<17,kind,board,employer,legalNames:[name,name.replace(/Limited$/i,"Ltd"),name.replace(/Ltd$/i,"Limited")],agency:false,
     careerUrl:({workable:"https://apply.workable.com/",greenhouse:"https://job-boards.greenhouse.io/",ashby:"https://jobs.ashbyhq.com/",lever:"https://jobs.lever.co/",smart:"https://careers.smartrecruiters.com/"})[kind]+board})),
   {
     kind: "greenhouse",
@@ -333,54 +330,120 @@ async function pullSource(source, sponsor) {
 }
 
 const tech=/\b(analysts?|analytics|informatics|intelligence|software|developers?|devops|data engineer|platform engineer|site reliability|data scien|cloud engineer|SRE|full.stack|backend|frontend|IT support|cyber security|SQL|Power BI)\b/i;
+// Individual Trac adverts reviewed 23 December 2026. Never infer posting date.
+const reviewed=[
+  {
+    "title": "Senior BI Developer",
+    "employer": "Chesterfield Royal Hospital NHS Foundation Trust",
+    "location": "Chesterfield",
+    "applyUrl": "https://www.healthjobsuk.com/job/UK/Derbyshire/Chesterfield/Chesterfield_Royal_Hospital_NHS_Foundation_Trust/Information_Services/Information_Services-v8480419",
+    "closing": "2027-01-10T23:59",
+    "salary": "£49,387 - £56,515 pa",
+    "employmentType": "Contract / temporary",
+    "description": "Rebuild data warehouse pipelines and reports during a two-year migration.",
+    "evidence": "considered"
+  },
+  {
+    "title": "Principal BI Developer",
+    "employer": "Chesterfield Royal Hospital NHS Foundation Trust",
+    "location": "Chesterfield",
+    "applyUrl": "https://www.healthjobsuk.com/job/UK/Derbyshire/Chesterfield/Chesterfield_Royal_Hospital_NHS_Foundation_Trust/Information_Services/Information_Services-v8483003",
+    "closing": "2027-01-10T23:59",
+    "salary": "£57,528 - £64,750 pa",
+    "employmentType": "Contract / temporary",
+    "description": "Lead the reporting workstream and supervise developers as the trust moves to a new data platform.",
+    "evidence": "considered"
+  },
+  {
+    "title": "Application Support Analyst",
+    "employer": "Sherwood Forest Hospitals NHS Foundation Trust",
+    "location": "Sutton-in-Ashfield",
+    "applyUrl": "https://www.healthjobsuk.com/job/UK/Nottinghamshire/SuttoninAshfield/Sherwood_Forest_Hospitals_NHS_Foundation_Trust/Digital_Data_IT_Operations/Digital_Data_IT_Operations-v8519356",
+    "closing": "2027-01-03T23:59",
+    "salary": "£28,392 - £31,157 per annum",
+    "employmentType": "Contract / temporary",
+    "description": "Support clinical applications across Nottinghamshire. The trust asks applicants to check eligibility for this fixed-term post.",
+    "evidence": "licensed-silent"
+  },
+  {
+    "title": "Clinical Applications Architect",
+    "employer": "Surrey and Sussex Healthcare NHS Trust",
+    "location": "Redhill",
+    "applyUrl": "https://www.healthjobsuk.com/job/UK/Surrey/Redhill/Surrey_Sussex_Healthcare_NHS_Trust/Information_Management_Technology/Information_Management_Technology-v8374282",
+    "closing": "2026-12-27T23:59",
+    "salary": "£57,528 - £64,750 per annum plus high cost allowances",
+    "employmentType": "Permanent",
+    "description": "Support the Oracle Cerner electronic patient record service.",
+    "evidence": "licensed-silent"
+  },
+  {
+    "title": "TCD Clinical Systems Senior Configuration Analyst",
+    "employer": "Gloucestershire Health and Care NHS Foundation Trust",
+    "location": "Gloucester",
+    "applyUrl": "https://www.healthjobsuk.com/job/UK/Gloucestershire/Gloucester/Gloucestershire_Health_Care_NHS_Foundation_Trust/Clinical_Systems/Clinical_Systems-v8479873",
+    "closing": "2027-01-03T23:59",
+    "salary": "£39,959 - £48,117 per annum",
+    "employmentType": "Contract / temporary",
+    "description": "Configure clinical systems for mental health services. Experience with RiO is relevant.",
+    "evidence": "licensed-silent"
+  },
+  {
+    "title": "People Reporting Analyst",
+    "employer": "Cheshire and Wirral Partnership NHS Foundation Trust",
+    "location": "Chester",
+    "applyUrl": "https://www.healthjobsuk.com/job/UK/Cheshire/Chester/Cheshire_Wirral_Partnership_NHS_FoundationTrust/People_Reporting_Analyst/People_Reporting_Analyst-v8475392",
+    "closing": "2026-12-27T23:59",
+    "salary": "£28,392 - £31,157 per annum",
+    "employmentType": "Permanent",
+    "description": "Produce workforce information and reports for the trust’s people team.",
+    "evidence": "licensed-silent"
+  },
+  {
+    "title": "Information Analyst",
+    "employer": "Liverpool University Hospitals NHS Foundation Trust",
+    "location": "Liverpool",
+    "applyUrl": "https://www.healthjobsuk.com/job/UK/Merseyside/Liverpool/Liverpool_University_Hospitals_NHS_Foundation_Trust/Analytics/Analytics-v8465993",
+    "closing": "2027-01-17T23:59",
+    "salary": "£32,073 - £39,043 per annum",
+    "employmentType": "Permanent",
+    "description": "Analyse screening data and visualise results for the lung cancer screening programme. The advert asks applicants to assess sponsorship eligibility.",
+    "evidence": "licensed-silent"
+  },
+  {
+    "title": "Senior Information Analyst",
+    "employer": "Cornwall Partnership NHS Foundation Trust",
+    "location": "St Blazey",
+    "applyUrl": "https://www.healthjobsuk.com/job/UK/Cornwall/St_Blazey/Cornwall_Partnership_NHS_Foundation_Trust/Senior_Information_Analyst/Senior_Information_Analyst-v8409926",
+    "closing": "2027-01-03T23:59",
+    "salary": "£39,959 - £48,117 Per Annum",
+    "employmentType": "Permanent",
+    "description": "Use statistical tools to analyse and visualise data for clinical and operational teams.",
+    "evidence": "licensed-silent"
+  },
+  {
+    "title": "Patient Safety System and Data Officer",
+    "employer": "Harrogate and District NHS Foundation Trust",
+    "location": "Harrogate",
+    "applyUrl": "https://www.healthjobsuk.com/job/UK/North_Yorkshire/Harrogate/Harrogate_District_NHS_Foundation_Trust/Quality_Team/Quality_Team-v8402793",
+    "closing": "2027-01-13T23:59",
+    "salary": "£32,073 - £39,043 per annum pro rata",
+    "employmentType": "Permanent",
+    "description": "Manage patient safety information and systems. The planned start is April 2027.",
+    "evidence": "licensed-silent"
+  }
+]
+;
 async function trusts(sponsors){
-  const root="https://www.healthjobsuk.com";
-  const pages=await Promise.allSettled(["Information_Management_Technology/d504","Information_Systems/d503"].map(path=>fetchText(root+"/job_list/Administrative_Services/s7/"+path,9000)));
-  const links=new Map(), stats={pages:0,targets:0,read:0,matched:0,open:0,errors:[]};
-  for(const p of pages){
-    if(!p.value){stats.errors.push(p.reason.message);continue}
-    stats.pages++;
-    for(const m of p.value.matchAll(/<a\b[^>]*href=["']([^"']*\/job\/UK\/[^"'?]+)(?:\?[^"']*)?["'][^>]*>([\s\S]*?)<\/a>/gi)){
-      const url=new URL(m[1],root),title=clean(m[2]).split(/NHS AfC|Band \d|Speciality:/i)[0];
-      if(url.origin===root&&/analyst|analytics|informatics|intelligence|developer|data engineer|software|devops|platform engineer|data scientist|\bBI\b/i.test(title+" "+url.pathname.replace(/_/g," ")))links.set(url.href,title)
-    }
-  }
-  const queue=[...links.keys()].sort((a,b)=>Number(/analyst/i.test(b))-Number(/analyst/i.test(a))).slice(0,42);
-  stats.targets=queue.length;
-  const jobs=[];
-  async function worker(){
-    while(queue.length){
-      const url=queue.shift();
-      try{
-        const html=await fetchText(url,5200);stats.read++;
-        const text=clean(html),employer=text.match(/\bEmployer (.*?) Employer type/i)?.[1];
-        if(!employer||!/NHS.*Trust/i.test(employer))continue;
-        const key=x=>x.toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]/g,"").replace(/^the/,"");
-        const sponsor=lookup.get(key(employer));
-        if(!sponsor)continue;
-        stats.matched++;
-        const end=text.match(/Closing (\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/i);
-        if(!end||/vacancy (?:is closed|has closed)|applications? (?:are )?closed/i.test(text))continue;
-        const until=end[3]+"-"+end[2]+"-"+end[1]+"T"+end[4]+":"+end[5];
-        if(new Date().toLocaleString("sv-SE",{timeZone:"Europe/London"}).replace(" ","T")>=until)continue;
-        stats.open++;
-        const title=clean(html.match(/<title[^>]*>(.*?)<\/title>/is)?.[1]||"").replace(/^Job vacancy:\s*/i,"").split(", "+employer)[0].split(" | ")[0];
-        if(!tech.test(title))continue;
-        const body=text.split(/Job overview/i).pop().split(/Applicant requirements|Documents to download/i)[0];
-        const welcome=body.match(/(?:applications|applicants|candidates).{0,125}(?:sponsorship|certificate of sponsorship).{0,95}(?:welcome|considered)|(?:welcome|consider) applications.{0,120}sponsorship/i);
-        if(/(?:not|unable|cannot|without|no|ineligible)\b.{0,65}\bsponsor|sponsorship.{0,65}\b(?:not available|not offered|unavailable|ineligible|cannot be|not eligible|not possible|not provided)|(?:role|post|position).{0,55}does not (?:meet|qualify)/i.test(body))continue;
-        const stated=positive.test(body);
-        const published=html.match(/"datePosted"\s*:\s*"([^"]+)"/)?.[1];
-        jobs.push({id:"nhs:"+url.split("-v").pop(),title,employer,sponsorEntity:sponsor.name,platform:"NHS trusts",location:(text.match(/ Town (.*?) Salary /)?.[1]||"UK"),salary:text.match(/ Salary (.*?) (?:Salary period|Closing) /)?.[1]||"Salary unspecified",employmentType:employmentType(text.match(/ Contract (.*?) Hours /)?.[1],title,body),level:level(title,body),description:summary(body),applyUrl:url,publishedAt:published||null,closing:until,evidence:stated?"stated":welcome?"considered":"licensed-silent",evidenceQuote:stated?findEvidenceQuote(body):welcome?.[0]||""})
-      }catch(e){if(stats.errors.length<4)stats.errors.push(e.message)}
-    }
-  }
-  const lookup=new Map([...sponsors.values()].filter(s=>/nhs.*trust/i.test(s.name)).map(s=>[keyOf(s.name),s]));
-  function keyOf(x){return x.toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]/g,"").replace(/^the/,"")}
-  await Promise.all(Array.from({length:6},worker));
-  return {jobs,stats}
+  const key=x=>x.toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]/g,"").replace(/^the/,"");
+  const lookup=new Map([...sponsors.values()].filter(s=>/nhs.*trust/i.test(s.name)).map(s=>[key(s.name),s]));
+  const now=new Date().toLocaleString("sv-SE",{timeZone:"Europe/London"}).replace(" ","T");
+  const jobs=reviewed.flatMap(j=>{
+    const sponsor=lookup.get(key(j.employer));
+    if(!sponsor||now>=j.closing)return [];
+    return [{...j,id:"trac:"+j.applyUrl.split("-v").pop(),platform:"NHS trusts",level:level(j.title,j.description),sponsorEntity:sponsor.name,reviewed:"2026-12-23",evidenceQuote:j.evidence==="considered"?"Applications from job seekers who require sponsorship to work in the United Kingdom (UK) are welcome":"",publishedAt:null}];
+  });
+  return {jobs,stats:{reviewed:reviewed.length,included:jobs.length}};
 }
-
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=180");
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -398,7 +461,7 @@ module.exports = async function handler(req, res) {
       catch (error) { return { source, jobs: [], error: error.message || "Source unavailable" }; }
     }));
     const trust=await nhs;
-    const jobs = trust.jobs.concat(outcomes.flatMap(o=>o.jobs.filter(j=>SOURCES.indexOf(o.source)>=20||tech.test(j.title))));
+    const jobs = trust.jobs.concat(outcomes.flatMap(o=>o.jobs.filter(j=>!o.source.itOnly||tech.test(j.title))));
     const unique = [...new Map(jobs.map((job) => [job.applyUrl, job])).values()]
       .sort((a, b) => (b.publishedAt || b.updatedAt || "").localeCompare(a.publishedAt || a.updatedAt || ""));
     const issues = outcomes.filter((item) => item.error).map((item) => ({
