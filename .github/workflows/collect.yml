@@ -58,7 +58,7 @@ jobs:
               p=urllib.parse.urlsplit(j['applyUrl']); assert p.scheme=='https' and p.hostname
               key=p.hostname+p.path.rstrip('/')
               if key in seen or expired(j): continue
-              seen.add(key); evidence[j['evidence']]+=1
+              seen.add(key); evidence['silent' if j['evidence']=='licensed-silent' else j['evidence']]+=1
               payload=json.dumps(j,sort_keys=True,ensure_ascii=False)
               if key not in old: counts['first seen']+=1
               elif old[key][2]!='active': counts['returned']+=1
@@ -78,16 +78,22 @@ jobs:
           db.executemany('INSERT INTO feeds VALUES(?,?,?,?,?)',[(stamp,*row) for row in f['feeds']])
           cutoff=(now-dt.timedelta(days=30)).isoformat()
           for table,field in [('jobs','last_seen'),('feeds','at'),('checks','at')]: db.execute('DELETE FROM '+table+' WHERE '+field+'<?',(cutoff,))
+          db.execute('CREATE TABLE IF NOT EXISTS employers(name TEXT PRIMARY KEY, sponsor TEXT, last_seen TEXT)')
+          for j in f['jobs']:
+              db.execute('INSERT OR REPLACE INTO employers VALUES(?,?,?)',(j['employer'],j.get('sponsorEntity'),stamp))
+          db.execute('DELETE FROM employers WHERE last_seen<?',(cutoff,))
+          totals=db.execute('SELECT count(*), count(distinct first_seen), count(distinct employer) FROM jobs').fetchone()
           db.commit(); assert db.execute('PRAGMA quick_check').fetchone()[0]=='ok'; db.close()
           with open(os.environ['GITHUB_STEP_SUMMARY'],'w') as s:
               print('## SponsorPath UK',stamp, file=s)
               print(len(seen),'listings ·', f['healthySourceCount'],'of',f['sourceCount'],'sources responding · Register available',f['registerAvailable'],file=s)
               print('\n',dict(evidence),file=s)
-              print('\n',dict(counts) if last else 'Initial baseline. First seen is not the posting date.',file=s)
+              print('\n',('Same source snapshot. No new comparison.' if last==stamp else dict(counts)) if last else 'Initial baseline. First seen is not the posting date.',file=s)
+              print('\nHistory includes',totals[0],'vacancies from',totals[2],'employers. Previous snapshot', last or 'none',file=s)
               print('\nSources requiring review', ', '.join(sorted(bad)) or 'None',file=s)
               print('\nMissing from a sample does not prove closure. Reviewed adverts keep their original review dates.',file=s)
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: sponsorpath-history
           path: jobs.sqlite
