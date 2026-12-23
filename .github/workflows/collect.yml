@@ -54,8 +54,16 @@ jobs:
           counts=collections.Counter(); seen=set(); evidence=collections.Counter()
           def expired(j):
               return bool((j.get('closing') and j['closing']<=uk) or (j.get('reviewUntil') and dt.datetime.fromisoformat(j['reviewUntil'].replace('Z','+00:00'))<=now))
+          discovery=collections.Counter()
+          destinations={'greenhouse':{'job-boards.greenhouse.io','boards.greenhouse.io','job-boards.eu.greenhouse.io'},'lever':{'jobs.lever.co'},'ashby':{'jobs.ashbyhq.com'},'workable':{'apply.workable.com'}}
           for j in f['jobs']:
               p=urllib.parse.urlsplit(j['applyUrl']); assert p.scheme=='https' and p.hostname
+              if j.get('discovered'):
+                  kind,tenant,_=j['id'].split(':',2)
+                  assert p.netloc in destinations.get(kind,set()) and p.path.split('/')[1].lower()==tenant.lower(), 'Unapproved discovery destination'
+                  assert not j.get('agency') and j['discovered'] in ('careers','register')
+                  assert not (j.get('groupBoard') and j.get('sponsorEntity'))
+                  discovery[j['employer']]+=1
               key=p.hostname+p.path.rstrip('/')
               if key in seen or expired(j): continue
               seen.add(key); evidence['silent' if j['evidence']=='licensed-silent' else j['evidence']]+=1
@@ -90,6 +98,7 @@ jobs:
               print('\n',dict(evidence),file=s)
               print('\n',('Same source snapshot. No new comparison.' if last==stamp else dict(counts)) if last else 'Initial baseline. First seen is not the posting date.',file=s)
               print('\nHistory includes',totals[0],'vacancies from',totals[2],'employers. Previous snapshot', last or 'none',file=s)
+              print('\nDiscovery checked',f.get('discovery',{}).get('checked',0),'register candidates. Validated',sum(discovery.values()),'direct application URLs from',len(discovery),'employer boards.',file=s)
               print('\nSources requiring review', ', '.join(sorted(bad)) or 'None',file=s)
               print('\nMissing from a sample does not prove closure. Reviewed adverts keep their original review dates.',file=s)
           PY
