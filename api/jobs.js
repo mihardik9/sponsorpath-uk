@@ -7,7 +7,6 @@ const SOURCES = [
   ...[
     ["ashby","motorway","Motorway","Motorway Online Ltd"],
     ["ashby","trainline","Trainline","Trainline.com Limited"],
-    ["ashby","lendable","Lendable","Lendable Ltd"],
     ["ashby","loveholidays","loveholidays","We Love Holidays Limited"],
     ["ashby","lottie","Lottie","Lottie Organisation Ltd"],
     ["ashby","fundingcircle","Funding Circle","Funding Circle Limited"],
@@ -74,8 +73,12 @@ const SOURCES = [
     ["smart","Wise","Wise","Wise Payments Limited"],
     ["workable","digital-waffle","Digital Waffle","Digital Waffle Limited",true],
     ["workable","hireful","hireful","hireful Limited",true],
-    ["workable","kingsley-consulting","Kingsley Consulting","Kingsley Consulting Limited",true],
-    ["workable","archer-resourcing","Archer Resourcing","Archer Resourcing Limited",true],
+    ["workable","lafosse","La Fosse","La Fosse Associates Limited",true],
+    ["workable","job-bridge-global-1","Job Bridge Global","Job Bridge Global",true],
+    ["workable","huzzle","Huzzle","Huzzle",true],
+    ["workable","methods","Methods Business and Digital Technology","Methods Business and Digital Technology Limited"],
+    ["workable","validus-risk-management","Validus Risk Management","Validus Risk Management Limited"],
+    ["workable","eventogy","Eventogy","Eventogy Limited"],
     ["workable","universal-business-team","Universal Business Team","Universal Business Team Limited",true],
     ["smart","Experian","Experian","Experian Limited"]
   ].map(([kind,board,employer,name,agency=false])=>({kind,board,employer,legalNames:[name,name.replace(/Limited$/i,"Ltd"),name.replace(/Ltd$/i,"Limited")],agency,
@@ -226,6 +229,7 @@ const restrictions=/visa sponsorship|work visa|sponsor.{0,16}visa|skilled worker
 function sponsorshipEvidence(text) {
   const t=text.replace(/[’]/g,"'");
   if(refusal.test(t))return 'no';
+  if(/(?:cannot|unable to|do not|not able to|won't)[^.!?]{0,65}\bsponsor(?:ship)?\b|sponsorship[^.!?]{0,35}\b(?:not|unavailable|ineligible)\b/i.test(t))return 'check';
   if(conditional.test(t))return 'considered';
   if(positive.test(t))return 'stated';
   return restrictions.test(t)?'check':'silent';
