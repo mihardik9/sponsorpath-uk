@@ -668,14 +668,49 @@ async function publicJobs(sponsors){
   if(!jobs.length)throw Error('IT links '+paths.length+', read '+read+', structured '+parsed+', open 0');
   return jobs;
 }
-module.exports = async function handler(req, res) {
-  res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=180");
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  if (req.method !== "GET") {
-    res.setHeader("Allow", "GET");
-    return res.status(405).json({ error: "Method not allowed" });
-  }
+// Public reads share one feed snapshot per three-hour UTC window.
+// Store compressed JSON to stay below the runtime cache item limit.
+const {gzipSync,gunzipSync}=require('node:zlib');
+const windowMs=3*60*60*1000;
+const cacheKey='sponsorpath-jobs-v1';
+let inflight;
+async function refresh(){
+  let previous, cache;
   try {
+    const {getCache}=await import('@vercel/functions');
+    cache=getCache();
+    const packed=await cache.get(cacheKey);
+    if(packed){
+      const candidate=JSON.parse(gunzipSync(Buffer.from(packed,'base64')).toString());
+      const checked=Date.parse(candidate.checkedAt);
+      if(candidate.jobs?.length && checked<=Date.now() && Date.now()-checked<6*3600000){
+        previous=candidate;
+        if(Math.floor(checked/windowMs)===Math.floor(Date.now()/windowMs))return {...previous,snapshot:'shared'};
+      }
+    }
+  }catch{console.warn('Snapshot read unavailable')}
+  try{
+    const result=await collect();
+    if(result.jobs.length<100||result.healthySourceCount<result.sourceCount*0.75){
+      if(previous)throw Error('Partial feed response');
+      return {...result,snapshot:'partial'};
+    }
+    if(cache && result.registerAvailable){
+      try{
+        const packed=gzipSync(JSON.stringify(result)).toString('base64');
+        if(packed.length<1950000){
+          await cache.set(cacheKey,packed,{ttl:21600});
+          return {...result,snapshot:'refreshed'};
+        }
+      }catch{console.warn('Snapshot write unavailable')}
+    }
+    return {...result,snapshot:'uncached'};
+  }catch(error){
+    if(!previous)throw error;
+    return {...previous,snapshot:'fallback',issues:[...previous.issues,{source:'Collection',message:'Last known results shown after a failed refresh'}]};
+  }
+}
+async function collect(){
     const register = await getRegister().catch(()=>({sponsors:new Map(),unavailable:true}));
     const nhs=trusts(register.sponsors).catch(e=>({jobs:[],stats:{errors:[e.message]}}));
     const sources=[...SOURCES,{kind:"public",employer:"Jobs Go Public"}];
@@ -696,7 +731,7 @@ module.exports = async function handler(req, res) {
       source: item.source.employer,
       message: item.error,
     }));
-    return res.status(200).json({
+    return {
       registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,2300),
       feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]),
       checkedAt: new Date().toISOString(),
@@ -704,12 +739,20 @@ module.exports = async function handler(req, res) {
       sourceCount: sources.length,
       healthySourceCount: outcomes.filter((item) => !item.error).length,
       issues,
-    });
-  } catch (error) {
-    return res.status(503).json({
-      error: "Live job and sponsor data could not be verified right now. No cached or sample listings are being shown.",
-      detail: error.message || "Source check failed",
-      jobs: [],
-    });
+    };
+}
+module.exports=async function handler(req,res){
+  if(req.method!=='GET'){res.setHeader('Allow','GET');return res.status(405).json({error:'Method not allowed'})}
+  try{
+    if(!inflight)inflight=refresh().finally(()=>{inflight=null});
+    const data=await inflight;
+    const uk=new Date().toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
+    const jobs=data.jobs.filter(j=>(!j.closing||uk<j.closing)&&(!j.reviewUntil||Date.parse(j.reviewUntil)>Date.now()));
+    const ttl=Math.max(1,Math.min(300,Math.floor((windowMs-Date.now()%windowMs)/1000)));
+    res.setHeader('Cache-Control',data.snapshot==='fallback'?'no-store':'s-maxage='+ttl);
+    return res.status(200).json({...data,jobs});
+  }catch{
+    res.setHeader('Cache-Control','no-store');
+    return res.status(503).json({error:'No recent vacancy snapshot available. Try again later.',jobs:[]});
   }
 };
