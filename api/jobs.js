@@ -4,6 +4,32 @@ const ALLOWED_HOSTS = new Set(["job-boards.greenhouse.io", "boards.greenhouse.io
 // These are public job boards operated by the employers themselves. Add a board only
 // after checking its official careers page. Registry matches are optional.
 const SOURCES = [
+  // UK technology employers identified through LinkedIn, collected directly from employer boards.
+  ...[
+    ["lendable","Lendable","finance","Lendable Ltd"],
+    ["checkout.com","Checkout.com","finance","Checkout Ltd"],
+    ["relay","Relay Technologies","travel","Relay Technologies Limited"],
+    ["CUBE","CUBE","tech","CUBE Content Governance Global Limited"],
+    ["lawhive","Lawhive","tech","Lawhive Ltd"],
+    ["montu-uk","Montu UK","health","Montu Pharmaceutical Ltd"],
+    ["airapps","Air Apps","tech",null],
+    ["everway","Everway","education",null,"greenhouse"],
+    ["quince","Quince","retail","Last Brand Trading Co Ltd","greenhouse"],
+    ["smarkets","Smarkets","gaming","Smarkets Limited"],
+    ["faculty","Faculty","tech","Faculty Science Limited"],
+    ["getground","GetGround","finance","Terranova.Network Limited"],
+    ["abound","Abound","finance","Fintern Ltd"],
+    ["cuspai","CuspAI","tech","Cusp AI Limited"],
+    ["sparta-global","Sparta Global","consulting","Sparta Global Limited"],
+    ["encord","Encord","tech",null],
+    ["wayve","Wayve","tech","Wayve Technologies Ltd"],
+    ["sensor-tower","Sensor Tower","tech","Sensor Tower UK Ltd"],
+    ["ameba","Ameba","tech","Ameba Systems Ltd"],
+  ].map(([board,employer,sector,legal,kind='ashby'])=>({
+    kind,board,employer,sector,agency:false,
+    legalNames:legal?[legal,legal.replace(/ Limited$/i,' Ltd'),legal.replace(/ Ltd$/i,' Limited')]:[],
+    careerUrl:(kind==='ashby'?'https://jobs.ashbyhq.com/':'https://job-boards.greenhouse.io/')+board
+  })),
   ...[
     ["workable","kroo","Kroo Bank","Kroo Bank Ltd"],
     ["workable","ifast-global-bank-ltd","iFAST Global Bank","iFAST Global Bank Limited"],
@@ -689,7 +715,7 @@ function postingWindow(now=Date.now()){
  return j=>{if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
-const cacheKey='sponsorpath-jobs-recent-3';
+const cacheKey='sponsorpath-jobs-recent-4';
 let inflight;
 async function refresh(){
   let previous, cache;
