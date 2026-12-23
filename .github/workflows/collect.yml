@@ -1,0 +1,95 @@
+name: SponsorPath collection
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/collect.yml']
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: sponsorpath-collection
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Restore previous private database
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prev=$(gh run list -R "$GITHUB_REPOSITORY" --workflow collect.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$prev" ]; then
+            gh run download "$prev" -R "$GITHUB_REPOSITORY" --name sponsorpath-history --dir previous
+            cp previous/jobs.sqlite jobs.sqlite
+          fi
+      - name: Refresh production feeds and reconcile vacancies
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 2 --retry-delay 8 --max-time 75 https://sponsorpath-uk.vercel.app/api/jobs -o feed.json
+          python3 - <<'PY'
+          import datetime as dt, os, sqlite3, json, urllib.parse, collections
+          from zoneinfo import ZoneInfo
+          f=json.load(open('feed.json'))
+          stamp=f['checkedAt']
+          now=dt.datetime.now(dt.timezone.utc)
+          uk=now.astimezone(ZoneInfo('Europe/London')).strftime('%Y-%m-%dT%H:%M:%S')
+          assert -120 < (now-dt.datetime.fromisoformat(stamp.replace('Z','+00:00'))).total_seconds() < 10800, 'Feed timestamp stale'
+          assert f['sourceCount'] and f['healthySourceCount'] >= .75*f['sourceCount'] and len(f['jobs'])>100, 'Coverage too low to replace last good database'
+          db=sqlite3.connect('jobs.sqlite')
+          db.executescript('''
+          CREATE TABLE IF NOT EXISTS jobs(url TEXT PRIMARY KEY, employer TEXT, title TEXT, first_seen TEXT, last_seen TEXT, misses INTEGER, state TEXT, payload TEXT);
+          CREATE TABLE IF NOT EXISTS checks(at TEXT PRIMARY KEY,total INTEGER, healthy INTEGER, sources INTEGER, register_ok INTEGER, issues TEXT);
+          CREATE TABLE IF NOT EXISTS feeds(at TEXT,employer TEXT,platform TEXT,total INTEGER,error TEXT);
+          CREATE INDEX IF NOT EXISTS employer_idx ON jobs(employer);
+          ''')
+          old={r[0]:r[1:] for r in db.execute('SELECT url,employer,misses,state,payload,last_seen FROM jobs')}
+          last=db.execute('SELECT max(at) FROM checks').fetchone()[0]
+          if last and stamp<last: raise ValueError('Out of order snapshot')
+          bad={i['source'] for i in f['issues']}
+          counts=collections.Counter(); seen=set(); evidence=collections.Counter()
+          def expired(j):
+              return bool((j.get('closing') and j['closing']<=uk) or (j.get('reviewUntil') and dt.datetime.fromisoformat(j['reviewUntil'].replace('Z','+00:00'))<=now))
+          for j in f['jobs']:
+              p=urllib.parse.urlsplit(j['applyUrl']); assert p.scheme=='https' and p.hostname
+              key=p.hostname+p.path.rstrip('/')
+              if key in seen or expired(j): continue
+              seen.add(key); evidence[j['evidence']]+=1
+              payload=json.dumps(j,sort_keys=True,ensure_ascii=False)
+              if key not in old: counts['first seen']+=1
+              elif old[key][2]!='active': counts['returned']+=1
+              elif old[key][3]!=payload: counts['changed']+=1
+              db.execute('''INSERT INTO jobs VALUES(?,?,?,?,?,0,'active',?) ON CONFLICT(url) DO UPDATE SET employer=excluded.employer,title=excluded.title,last_seen=excluded.last_seen,misses=0,state='active',payload=excluded.payload''',(key,j['employer'],j['title'],stamp,stamp,payload))
+          for key,(org,miss,state,raw,when) in old.items():
+              if key in seen or stamp==last: continue
+              j=json.loads(raw)
+              if expired(j): new='expired'
+              elif org in bad or j['platform'] in bad or len(f['jobs'])>=2300: new='unverified'
+              else:
+                  miss+=1; new='missing' if miss<2 else 'absent twice'
+              counts[new]+=1
+              db.execute('UPDATE jobs SET misses=?,state=? WHERE url=?',(miss,new,key))
+          db.execute('INSERT OR REPLACE INTO checks VALUES(?,?,?,?,?,?)',(stamp,len(seen),f['healthySourceCount'],f['sourceCount'],f['registerAvailable'],json.dumps(f['issues'])))
+          db.execute('DELETE FROM feeds WHERE at=?',(stamp,))
+          db.executemany('INSERT INTO feeds VALUES(?,?,?,?,?)',[(stamp,*row) for row in f['feeds']])
+          cutoff=(now-dt.timedelta(days=30)).isoformat()
+          for table,field in [('jobs','last_seen'),('feeds','at'),('checks','at')]: db.execute('DELETE FROM '+table+' WHERE '+field+'<?',(cutoff,))
+          db.commit(); assert db.execute('PRAGMA quick_check').fetchone()[0]=='ok'; db.close()
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'w') as s:
+              print('## SponsorPath UK',stamp, file=s)
+              print(len(seen),'listings ·', f['healthySourceCount'],'of',f['sourceCount'],'sources responding · Register available',f['registerAvailable'],file=s)
+              print('\n',dict(evidence),file=s)
+              print('\n',dict(counts) if last else 'Initial baseline. First seen is not the posting date.',file=s)
+              print('\nSources requiring review', ', '.join(sorted(bad)) or 'None',file=s)
+              print('\nMissing from a sample does not prove closure. Reviewed adverts keep their original review dates.',file=s)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sponsorpath-history
+          path: jobs.sqlite
+          retention-days: 7
+          if-no-files-found: error
