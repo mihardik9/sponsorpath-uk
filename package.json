@@ -1,0 +1,7 @@
+{
+  "name": "sponsorpath-uk",
+  "private": true,
+  "dependencies": {
+    "@vercel/functions": "3.13.0"
+  }
+}
