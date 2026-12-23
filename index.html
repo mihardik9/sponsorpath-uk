@@ -102,7 +102,7 @@ function cvProfile(input,jobTitle){
  const action=/\b(build|built|building|design\w*|deliver\w*|maintain\w*|develop\w*|creat\w*|produc\w*|implement\w*|led|manage\w*|deploy\w*|automate\w*|automat\w+|optimi[sz]\w*|investigat\w*|support\w*|operat\w+|monitor\w*|wrote|trained|train|evaluat\w*|analy[sz]\w+|cleaned|resolved|performed|conducted|gathered|documented|tested|prepared|reduced|improved)\b/;
  const work=jobTitle===undefined?text.split(/[.;•]/).flatMap(s=>{const found=[];for(const m of s.matchAll(new RegExp(action,'g')))found.push(...take(s.slice(m.index,m.index+105),tasks));return found}):take(title+' '+text,tasks);
  const tools=take(title+' '+text,{'Power BI':/\bpower ?bi\b/,'Tableau':/\btableau\b/,'DAX':/\bdax\b/,'Looker':/\blooker\b/,'Excel':/\bexcel\b/,'Python':/\bpython\b/,'SQL':/\bsql\b/,'dbt':/\bdbt\b/,'Airflow':/\bairflow\b/,'Spark':/\b(?:py)?spark\b/,'Snowflake':/\bsnowflake\b/,'Databricks':/\bdatabricks\b/,'Azure':/\bazure\b/,'AWS':/\baws\b/,'GCP':/\b(gcp|google cloud)\b/,'Terraform':/\bterraform\b/,'Kubernetes':/\b(kubernetes|k8s)\b/,'Docker':/\bdocker\b/,'Jenkins':/\bjenkins\b/,'React':/\breact(?:js|\.js)?\b/,'Java':/\bjava\b/,'JavaScript':/\bjavascript\b/,'TypeScript':/\btypescript\b/,'Node.js':/\bnode\.?js\b/,'Django':/\bdjango\b/,'PostgreSQL':/\bpostgres(?:ql)?\b/,'PyTorch':/\bpytorch\b/,'TensorFlow':/\btensorflow\b/,'ServiceNow':/\bservicenow\b/,'Selenium':/\bselenium\b/});
- return {roles,work:[...new Set(work)],tools,senior:/\b(senior|principal|lead engineer|head of|staff engineer|director)\b/.test(title),junior:/\b(junior|graduate|entry level|trainee|intern)\b/.test(title)};
+ return {roles,work:[...new Set(work)],tools,senior:/\b(senior|snr|sr|principal|lead engineer|head of|staff (?:platform |software |data )?engineer|director)\b/.test(title),junior:/\b(junior|graduate|entry level|trainee|intern)\b/.test(title)};
 }
 function compareCV(cv,job){
  const shared=k=>job[k].filter(x=>cv[k].includes(x));const roles=shared('roles'),work=shared('work'),tools=shared('tools');
@@ -114,12 +114,16 @@ function compareCV(cv,job){
  const points=tier?100*tier+Math.min(4,work.length)*8+(work.length?Math.min(3,specific.length)*3:0):0;
  const check=job.tools.filter(x=>!cv.tools.includes(x));
  const reasons=[...roles,...work,...tools].slice(0,5);
- return {score:level?Math.min(95,points):points,label,detail:[reasons.join(' · '),check.length?'Check in CV — '+check.slice(0,4).join(', '):'',level?'Check seniority':''].filter(Boolean).join(' | ')};
+ return {score:level?Math.min(95,points):points,label,detail:[reasons.join(' · '),check.length?'Check in CV — '+check.slice(0,4).join(', '):'',level?'Check seniority and experience':''].filter(Boolean).join(' | ')};
 }
 const profiles=new WeakMap();
 function matchScore(job){
  if(!state.cv)return null;
- if(!profiles.has(job))profiles.set(job,cvProfile(job.description,job.title));
+ if(!profiles.has(job)){
+   const p=cvProfile(job.description,job.title);
+   p.senior=p.senior||job.level==='Senior title'||job.minimum>=3;
+   profiles.set(job,p);
+ }
  return compareCV(state.cv,profiles.get(job));
 }
 function analyseExperience(text){
