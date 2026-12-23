@@ -678,7 +678,18 @@ async function publicJobs(sponsors){
 // Store compressed JSON to stay below the runtime cache item limit.
 const {gzipSync,gunzipSync}=require('node:zlib');
 const windowMs=3*60*60*1000;
-const cacheKey='sponsorpath-jobs-discovery-2';
+function postingWindow(now=Date.now()){
+ const calendar=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'});
+ const [year,month,day]=calendar.format(now).split('-').map(Number);
+ const last=new Date(Date.UTC(year,month-2,0)).getUTCDate();
+ const date=new Date(Date.UTC(year,month-3,Math.min(day,last))).toISOString().slice(0,10);
+ const midnight=Date.parse(date+'T00:00:00Z');
+ const offset=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',hourCycle:'h23'}).format(midnight));
+ const lower=midnight-offset*3600000;
+ return j=>{if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
+ const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
+}
+const cacheKey='sponsorpath-jobs-recent-3';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -826,7 +837,9 @@ async function collect(){
     const outcomes=await regular;
     sources.push(...discovery.sources);outcomes.push(...added);
     const trust=await nhs;
-    const jobs = trust.jobs.concat(outcomes.flatMap(o=>o.jobs.filter(Boolean)));
+    const recent=postingWindow();
+    for(const entry of outcomes)entry.jobs=entry.jobs.filter(j=>j&&recent(j));
+    const jobs = trust.jobs.filter(recent).concat(outcomes.flatMap(o=>o.jobs));
     const unique = [...new Map(jobs.map((job) => [job.applyUrl.split(/[?#]/)[0].replace(/\/$/,''), job])).values()]
       .sort((a, b) => (b.publishedAt || b.updatedAt || "").localeCompare(a.publishedAt || a.updatedAt || ""));
     const issues = outcomes.filter((item) => item.error).map((item) => ({
@@ -850,7 +863,8 @@ module.exports=async function handler(req,res){
     if(!inflight)inflight=refresh().finally(()=>{inflight=null});
     const data=await inflight;
     const uk=new Date().toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
-    const jobs=data.jobs.filter(j=>(!j.closing||uk<j.closing)&&(!j.reviewUntil||Date.parse(j.reviewUntil)>Date.now()));
+    const recent=postingWindow();
+    const jobs=data.jobs.filter(j=>recent(j)&&(!j.closing||uk<j.closing)&&(!j.reviewUntil||Date.parse(j.reviewUntil)>Date.now()));
     const ttl=Math.max(1,Math.min(300,Math.floor((windowMs-Date.now()%windowMs)/1000)));
     res.setHeader('Cache-Control',data.snapshot==='fallback'?'no-store':'s-maxage='+ttl);
     return res.status(200).json({...data,jobs});
