@@ -5,6 +5,26 @@ const ALLOWED_HOSTS = new Set(["job-boards.greenhouse.io", "boards.greenhouse.io
 // after checking its official careers page and matching its sponsor entity to GOV.UK.
 const SOURCES = [
   ...[
+    ["smart","Version1","Version 1","Version 1 Solutions Limited"],
+    ["smart","Entain","Entain","Entain Marketing (UK) Limited"],
+    ["smart","Playtech","Playtech","Playtech Software Limited"],
+    ["smart","ASOS","ASOS","ASOS.com Limited"],
+    ["smart","LegalAndGeneral","Legal & General","Legal & General Resources Limited"],
+    ["smart","PublicisGroupe","Publicis","Publicis Groupe UK Limited"],
+    ["smart","Endava","Endava","Endava (UK) Limited"],
+    ["workable","iwoca","iwoca","iwoca Limited"],
+    ["workable","capital-on-tap","Capital on Tap","New Wave Capital Limited"],
+    ["greenhouse","clearscore","ClearScore","Clear Score Technology Limited"],
+    ["greenhouse","marshmallow","Marshmallow","Marshmallow Financial Services Limited"],
+    ["greenhouse","thoughtmachine","Thought Machine","Thought Machine Group Limited"],
+    ["greenhouse","checkout","Checkout.com","Checkout Ltd"],
+    ["greenhouse","doctolib","Doctolib","Doctolib Limited"],
+    ["greenhouse","trainline","Trainline","Trainline.com Limited"],
+    ["greenhouse","wise","Wise","Wise Payments Limited"],
+    ["ashby","tide","Tide","Tide Platform Limited"],
+    ["ashby","multiverse","Multiverse","Multiverse Group Limited"],
+    ["ashby","quantexa","Quantexa","Quantexa Limited"],
+    ["workable","quantexa","Quantexa","Quantexa Limited"],
     ["workable","q5-partners","Q5 Partners","Q5 Partners LLP"],
     ["workable","solirius-consulting-1","Solirius","Solirius Limited"],
     ["workable","grayce","Grayce","Grayce Group Limited"],
@@ -227,7 +247,7 @@ function baseJob(source, sponsor, item, fields) {
     evidenceQuote: evidence === "stated" ? findEvidenceQuote(description) : "",
     level:level(fields.title,description),
     platform:({workable:"Workable",greenhouse:"Greenhouse",ashby:"Ashby",lever:"Lever",smart:"SmartRecruiters"})[source.kind],
-    description: summary(description),
+    description: summary(description).slice(0,1750),
     updatedAt: fields.updatedAt || null,
     publishedAt: fields.publishedAt || null,
     applyUrl: fields.url,
@@ -253,10 +273,10 @@ async function pullSource(source, sponsor) {
   }
   if(source.kind==="smart"){
     const root="https://api.smartrecruiters.com/v1/companies/"+source.board+"/postings";
-    const pages=await Promise.allSettled(["&q=graduate",""].map(async q=>JSON.parse(await fetchText(root+"?country=gb&limit=100"+q,6500)).content));
+    const pages=await Promise.allSettled(["&q=analyst","&q=data","&q=software","&q=graduate",""].map(async q=>JSON.parse(await fetchText(root+"?country=gb&limit=100"+q,6500)).content));
     if(pages.every(x=>!x.value))throw Error("Board unavailable");
     const entries=[...new Map(pages.flatMap(x=>x.value||[]).map(j=>[j.id,j])).values()];
-    const picks=entries.filter(j=>j.location?.country?.toLowerCase()==="gb").sort((a,b)=>Number(level(b.name,"")==="Entry route")-Number(level(a.name,"")==="Entry route")||b.releasedDate.localeCompare(a.releasedDate)).slice(0,14);
+    const picks=entries.filter(j=>j.location?.country?.toLowerCase()==="gb").sort((a,b)=>Number(tech.test(b.name))-Number(tech.test(a.name))||Number(level(b.name,"")==="Entry route")-Number(level(a.name,"")==="Entry route")||b.releasedDate.localeCompare(a.releasedDate)).slice(0,22);
     const results=await Promise.allSettled(picks.map(async j=>{
       const d=JSON.parse(await fetchText(root+"/"+encodeURIComponent(j.id),5500));
       const description=Object.values(d.jobAd?.sections||{}).map(x=>x?.text).join(" ");
@@ -312,6 +332,55 @@ async function pullSource(source, sponsor) {
   return jobs;
 }
 
+const tech=/\b(analysts?|analytics|informatics|intelligence|software|developers?|devops|data engineer|platform engineer|site reliability|data scien|cloud engineer|SRE|full.stack|backend|frontend|IT support|cyber security|SQL|Power BI)\b/i;
+async function trusts(sponsors){
+  const root="https://www.healthjobsuk.com";
+  const pages=await Promise.allSettled(["Information_Management_Technology/d504","Information_Systems/d503"].map(path=>fetchText(root+"/job_list/Administrative_Services/s7/"+path,9000)));
+  const links=new Map(), stats={pages:0,targets:0,read:0,matched:0,open:0,errors:[]};
+  for(const p of pages){
+    if(!p.value){stats.errors.push(p.reason.message);continue}
+    stats.pages++;
+    for(const m of p.value.matchAll(/<a\b[^>]*href=["']([^"']*\/job\/UK\/[^"'?]+)(?:\?[^"']*)?["'][^>]*>([\s\S]*?)<\/a>/gi)){
+      const url=new URL(m[1],root),title=clean(m[2]).split(/NHS AfC|Band \d|Speciality:/i)[0];
+      if(url.origin===root&&/analyst|analytics|informatics|intelligence|developer|data engineer|software|devops|platform engineer|data scientist|\bBI\b/i.test(title+" "+url.pathname.replace(/_/g," ")))links.set(url.href,title)
+    }
+  }
+  const queue=[...links.keys()].sort((a,b)=>Number(/analyst/i.test(b))-Number(/analyst/i.test(a))).slice(0,42);
+  stats.targets=queue.length;
+  const jobs=[];
+  async function worker(){
+    while(queue.length){
+      const url=queue.shift();
+      try{
+        const html=await fetchText(url,5200);stats.read++;
+        const text=clean(html),employer=text.match(/\bEmployer (.*?) Employer type/i)?.[1];
+        if(!employer||!/NHS.*Trust/i.test(employer))continue;
+        const key=x=>x.toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]/g,"").replace(/^the/,"");
+        const sponsor=lookup.get(key(employer));
+        if(!sponsor)continue;
+        stats.matched++;
+        const end=text.match(/Closing (\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/i);
+        if(!end||/vacancy (?:is closed|has closed)|applications? (?:are )?closed/i.test(text))continue;
+        const until=end[3]+"-"+end[2]+"-"+end[1]+"T"+end[4]+":"+end[5];
+        if(new Date().toLocaleString("sv-SE",{timeZone:"Europe/London"}).replace(" ","T")>=until)continue;
+        stats.open++;
+        const title=clean(html.match(/<title[^>]*>(.*?)<\/title>/is)?.[1]||"").replace(/^Job vacancy:\s*/i,"").split(", "+employer)[0].split(" | ")[0];
+        if(!tech.test(title))continue;
+        const body=text.split(/Job overview/i).pop().split(/Applicant requirements|Documents to download/i)[0];
+        const welcome=body.match(/(?:applications|applicants|candidates).{0,125}(?:sponsorship|certificate of sponsorship).{0,95}(?:welcome|considered)|(?:welcome|consider) applications.{0,120}sponsorship/i);
+        if(/(?:not|unable|cannot|without|no|ineligible)\b.{0,65}\bsponsor|sponsorship.{0,65}\b(?:not available|not offered|unavailable|ineligible|cannot be|not eligible|not possible|not provided)|(?:role|post|position).{0,55}does not (?:meet|qualify)/i.test(body))continue;
+        const stated=positive.test(body);
+        const published=html.match(/"datePosted"\s*:\s*"([^"]+)"/)?.[1];
+        jobs.push({id:"nhs:"+url.split("-v").pop(),title,employer,sponsorEntity:sponsor.name,platform:"NHS trusts",location:(text.match(/ Town (.*?) Salary /)?.[1]||"UK"),salary:text.match(/ Salary (.*?) (?:Salary period|Closing) /)?.[1]||"Salary unspecified",employmentType:employmentType(text.match(/ Contract (.*?) Hours /)?.[1],title,body),level:level(title,body),description:summary(body),applyUrl:url,publishedAt:published||null,closing:until,evidence:stated?"stated":welcome?"considered":"licensed-silent",evidenceQuote:stated?findEvidenceQuote(body):welcome?.[0]||""})
+      }catch(e){if(stats.errors.length<4)stats.errors.push(e.message)}
+    }
+  }
+  const lookup=new Map([...sponsors.values()].filter(s=>/nhs.*trust/i.test(s.name)).map(s=>[keyOf(s.name),s]));
+  function keyOf(x){return x.toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]/g,"").replace(/^the/,"")}
+  await Promise.all(Array.from({length:6},worker));
+  return {jobs,stats}
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "s-maxage=600, stale-while-revalidate=180");
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -321,13 +390,15 @@ module.exports = async function handler(req, res) {
   }
   try {
     const register = await getRegister();
+    const nhs=trusts(register.sponsors).catch(e=>({jobs:[],stats:{errors:[e.message]}}));
     const outcomes = await Promise.all(SOURCES.map(async (source) => {
       const sponsor = findSponsor(source, register.sponsors);
       if (!sponsor) return { source, jobs: [], error: "No exact sponsor-register match for the configured legal entity" };
       try { return { source, jobs: await pullSource(source, sponsor), error: null }; }
       catch (error) { return { source, jobs: [], error: error.message || "Source unavailable" }; }
     }));
-    const jobs = outcomes.flatMap((outcome) => outcome.jobs);
+    const trust=await nhs;
+    const jobs = trust.jobs.concat(outcomes.flatMap(o=>o.jobs.filter(j=>SOURCES.indexOf(o.source)>=20||tech.test(j.title))));
     const unique = [...new Map(jobs.map((job) => [job.applyUrl, job])).values()]
       .sort((a, b) => (b.publishedAt || b.updatedAt || "").localeCompare(a.publishedAt || a.updatedAt || ""));
     const issues = outcomes.filter((item) => item.error).map((item) => ({
@@ -335,7 +406,7 @@ module.exports = async function handler(req, res) {
       message: item.error,
     }));
     return res.status(200).json({
-      jobs: unique.slice(0,900),
+      nhs:trust.stats,jobs: unique.sort((a,b)=>Number(tech.test(b.title))-Number(tech.test(a.title))).slice(0,1050),
       feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]),
       checkedAt: new Date().toISOString(),
       registerSource: REGISTER_PAGE,
