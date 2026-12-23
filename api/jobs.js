@@ -3,7 +3,75 @@ const ALLOWED_HOSTS = new Set(["job-boards.greenhouse.io", "boards.greenhouse.io
 
 // These are public job boards operated by the employers themselves. Add a board only
 // after checking its official careers page. Registry matches are optional.
+
+// Jobright is used only to identify employers and leads. Never publish an aggregator URL.
+const reviewedBoards=[
+ ['ashby','freetrade','Freetrade','finance','Freetrade Limited',/junior ios engineer/i],
+ ['ashby','corgi','Corgi','finance','',/full[ -]stack (software )?engineer/i],
+ ['lever','nominal','Nominal','tech','',/graduate software engineer/i],
+ ['lever','prima','Prima','finance','',/quantitative analyst/i],
+ ['smart','RadiusLimited','Radius','tech','',/graduate c# developer/i]
+].map(([kind,board,employer,sector,legal,initial])=>({kind,board,employer,sector,initial,agency:false,legalNames:legal?[legal,legal.replace('Limited','Ltd')]:[],eu:board==='prima',careerUrl:'https://'+(kind==='ashby'?'jobs.ashbyhq.com':kind==='smart'?'careers.smartrecruiters.com':board==='prima'?'jobs.eu.lever.co':'jobs.lever.co')+'/'+board}));
+const reviewedPages=[
+ ['Belfast Health and Social Care Trust','health','HSCNI','BHSCT - Data Analyst - Band 4','Belfast, Northern Ireland','https://jobs.hscni.net/Job/51792/bhsct--data-analyst--band-4','2026-12-21','2027-01-05T16:30:00','Temporary data analyst position in Unscheduled & Acute Care at Royal Victoria Hospital, Belfast. Reference 56064526.','£27,485 – £30,162',/56064526/],
+ ['Belfast Health and Social Care Trust','health','HSCNI','BHSCT Data Validation Officer/MDT Co-ordinator Band 4','Belfast, Northern Ireland','https://jobs.hscni.net/Job/49446/bhsct-data-validation-officermdt-coordinator-band-4','2026-12-16','2026-12-30T16:30:00','Permanent data validation and multidisciplinary team coordination role at the Tower Block in Belfast. Reference 55936459.','£27,485 – £30,162',/55936459/],
+ ['Cogent SSC Limited','health','GOV.UK Apprenticeships','Data Scientist apprentice (Access & Value) - Pfizer','Tadworth, Surrey, UK','https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000069464','2026-12-22','2027-03-05T23:59:59','Degree apprenticeship with Pfizer UK using research and real-world data to evaluate medicines and vaccines for NHS patients.','£21,200 a year',/Data Scientist apprentice/i],
+ ['Hastings Direct','finance','Workday','Data Science Graduate','Leicester, UK','https://hastingsdirect.wd3.myworkdayjobs.com/External_Careers/job/Leicester/Data-Science-Graduate_60014334'],
+ ['Hastings Direct','finance','Workday','Data Science Graduate','Bexhill, UK','https://hastingsdirect.wd3.myworkdayjobs.com/en-US/external_careers/job/Bexhill/Data-Science-Graduate_60014333'],
+ ['UK Centre for Ecology & Hydrology','public','Workday','Environmental Data Analyst','Edinburgh, Scotland','https://ceh.wd3.myworkdayjobs.com/en-US/ceh_careers/job/Edinburgh/Environmental-Data-Analyst_JR1620'],
+ ['Whitbread','travel','Whitbread Careers','Data Science Analyst','Dunstable, UK','https://www.premierinncareers.com/job/232677/technologydata-whitbread/dunstable/data_science_analyst'],
+ ['Gemba Advantage','tech','Pinpoint','Software Engineer','Cheltenham, UK','https://gembaadvantage.pinpointhq.com/en/postings/d4882846-33ec-4f55-ad0e-da85f29d6ee3']
+];
+const leadKey=s=>String(s).toLowerCase().replace(/[^a-z0-9+#]/g,'');
+async function recentLeads(){
+ const keys=new Set();
+ await Promise.allSettled(['Data-Analysis-New-Grad','Software-Engineer-New-Grad','Data-Analysis-Internship','Software-Engineer-Internship'].map(async feed=>{
+   const md=await fetchText('https://raw.githubusercontent.com/jobright-ai/2026-'+feed+'/master/README.md',3500);
+   let name='';
+   for(const line of md.slice(0,1000000).split(/\r?\n/)){
+     if(!line.startsWith('|')){name='';continue}
+     const [,company,job,place]=line.split('|');
+     if(!company?.includes('↳'))name=company?.match(/\[([^\]]+)\]/)?.[1]||'';
+     const title=job?.match(/\[([^\]]+)\]\(https:\/\/jobright\.ai\/jobs\/info\//)?.[1];
+     if(name&&title&&/\bUnited Kingdom\s*$/i.test(place))keys.add(leadKey(name)+'|'+leadKey(title));
+   }
+ }));return keys;
+}
+async function reviewedJob(row,sponsors){
+ let [employer,sector,platform,title,location,url,publishedAt,closing,description,salary,marker]=row;
+ const uk=new Date().toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
+ if(closing&&(closing<=uk||!postingWindow()({publishedAt})))return null;
+ const response=await fetch(url,{signal:AbortSignal.timeout(6500)});
+ if(!response.ok||new URL(response.url).hostname!==new URL(url).hostname)return null;
+ const html=await response.text();
+ if(marker){
+   const text=clean(html);
+   if(!marker.test(text)||/you can no longer apply|this (job|vacancy|apprenticeship) (has |is )?closed/i.test(text))return null;
+   if(platform==='HSCNI'?!/job details and apply/i.test(text):!/apply now/i.test(text))return null;
+ }else{
+   const data=[];
+   for(const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)){
+     try{const o=JSON.parse(m[1]);data.push(...[].concat(o['@graph']||o))}catch{}
+   }
+   const post=data.find(x=>x?.['@type']==='JobPosting'&&leadKey(x.title).includes(leadKey(title)));
+   if(!post?.datePosted||!post.description)return null;
+   publishedAt=post.datePosted;description=post.description;
+   if(post.validThrough){const end=Date.parse(post.validThrough+(post.validThrough.length===10?'T23:59:59Z':''));if(!(end>Date.now()))return null;closing=new Date(end).toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T')}
+ }
+ const source={kind:'reviewed',board:new URL(url).hostname,employer,sector,careerUrl:url,agency:false,legalNames:[employer]};
+ const job=baseJob(source,findSponsor(source,sponsors),{},{id:url.split('/').pop(),url,title,location,publishedAt,description,salary});
+ return job?{...job,platform,closing}:null;
+}
+function mergeDirect(existing,extra){
+ const key=j=>[j.employer,j.title,j.location.split(',')[0]].map(leadKey).join('|');
+ const canonical=j=>j.applyUrl.split(/[?#]/)[0].replace(/\/apply\/?$|\/$/i,'').toLowerCase();
+ const seen=new Set(existing.flatMap(j=>[canonical(j),key(j)]));
+ for(const j of extra){if(seen.has(canonical(j))||seen.has(key(j)))continue;seen.add(canonical(j));seen.add(key(j));existing.push(j)}
+ return existing;
+}
+
 const SOURCES = [
+  ...reviewedBoards,
   // UK technology employers identified through LinkedIn, collected directly from employer boards.
   ...[
     ["lendable","Lendable","finance","Lendable Ltd"],
@@ -263,6 +331,8 @@ function inUk(location = "") {
 }
 
 function linkIsFromSource(value, source) {
+  if(source.kind==='reviewed')return value===source.careerUrl&&value.startsWith('https://');
+  if(source.eu)return value.startsWith(source.careerUrl+'/');
   if(source.discovered)return directLink(value,source);
   try {
     const u=new URL(value);
@@ -382,7 +452,7 @@ async function pullSource(source, sponsor) {
   let url;
   if (source.kind === "greenhouse") url = `https://boards-api.greenhouse.io/v1/boards/${source.board}/jobs?content=true`;
   else if (source.kind === "ashby") url = `https://api.ashbyhq.com/posting-api/job-board/${source.board}?includeCompensation=true`;
-  else url = `https://api.lever.co/v0/postings/${source.board}?mode=json&limit=1000`;
+  else url = `https://api.${source.eu?'eu.':''}lever.co/v0/postings/${source.board}?mode=json&limit=1000`;
 
   const response = await fetch(url, { headers: { "user-agent": "SponsorPathUK/1.0" }, signal: AbortSignal.timeout(14000) });
   if (!response.ok) throw new Error(`Public careers feed returned ${response.status}`);
@@ -715,7 +785,7 @@ function postingWindow(now=Date.now()){
  return j=>{if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
-const cacheKey='sponsorpath-jobs-recent-4';
+const cacheKey='sponsorpath-jobs-direct-5';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -844,6 +914,8 @@ async function collect(){
     const nhs=trusts(register.sponsors).catch(e=>({jobs:[],stats:{errors:[e.message]}}));
     const extra=discover(register.sponsors).catch(()=>({sources:[],checked:0,pages:0}));
     const sources=[...SOURCES,{kind:"public",employer:"Jobs Go Public"}];
+    const leads=recentLeads().catch(()=>new Set());
+    const pages=Promise.allSettled(reviewedPages.map(row=>reviewedJob(row,register.sponsors)));
     const regular = Promise.all(sources.map(async (source) => {
       if(source.kind==='public'){
         const checked=checkedPublicJobs(register.sponsors);
@@ -865,7 +937,14 @@ async function collect(){
     const trust=await nhs;
     const recent=postingWindow();
     for(const entry of outcomes)entry.jobs=entry.jobs.filter(j=>j&&recent(j));
-    const jobs = trust.jobs.filter(recent).concat(outcomes.flatMap(o=>o.jobs));
+    const matches=await leads;
+    const checkedPages=(await pages).map(r=>r.value).filter(j=>j&&recent(j));
+    const additions=checkedPages.slice();
+    for(const o of outcomes)if(o.source.initial){
+      o.jobs=o.jobs.filter(j=>o.source.initial.test(j.title)||matches.has(leadKey(j.employer)+'|'+leadKey(j.title)));
+      additions.push(...o.jobs);
+    }
+    const jobs=mergeDirect(trust.jobs.filter(recent).concat(outcomes.filter(o=>!o.source.initial).flatMap(o=>o.jobs)),additions);
     const unique = [...new Map(jobs.map((job) => [job.applyUrl.split(/[?#]/)[0].replace(/\/$/,''), job])).values()]
       .sort((a, b) => (b.publishedAt || b.updatedAt || "").localeCompare(a.publishedAt || a.updatedAt || ""));
     const issues = outcomes.filter((item) => item.error).map((item) => ({
@@ -875,7 +954,7 @@ async function collect(){
     return {
       discovery:{checked:discovery.checked,pages:discovery.pages,boards:added.length},
       registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,2300),
-      feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]),
+      feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]).concat([...new Set(checkedPages.map(j=>j.employer))].map(name=>[name,'reviewed',checkedPages.filter(j=>j.employer===name).length,null])),
       checkedAt: new Date().toISOString(),
       registerSource: REGISTER_PAGE,
       sourceCount: sources.length,
