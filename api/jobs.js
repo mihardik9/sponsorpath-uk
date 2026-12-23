@@ -5,17 +5,18 @@ const ALLOWED_HOSTS = new Set(["job-boards.greenhouse.io", "boards.greenhouse.io
 // after checking its official careers page and matching its sponsor entity to GOV.UK.
 const SOURCES = [
   ...[
+    ["workable","q5-partners","Q5 Partners","Q5 Partners LLP"],
+    ["workable","solirius-consulting-1","Solirius","Solirius Limited"],
+    ["workable","grayce","Grayce","Grayce Group Limited"],
+    ["workable","civic","Civic Engineers","Civic Engineers Limited"],
+    ["workable","sewell-group","Sewell Group","Sewell Group Limited"],
     ["workable","starling-bank","Starling Bank","Starling Bank Limited"],
     ["workable","rentokil-initial","Rentokil Initial","Rentokil Initial UK Limited"],
     ["workable","zopa","Zopa","Zopa Bank Limited"],
     ["workable","twinkl","Twinkl","Twinkl Limited"],
     ["workable","target","Target Group","Target Group Limited"],
     ["workable","forest","Forest","Human Forest Limited"],
-    ["greenhouse","mw-tech-grad","Marshall Wace","Marshall Wace LLP"],
-    ["greenhouse","dvtrading","DV Trading","DV Trading UK Limited"],
-    ["greenhouse","eclipsetrading","Eclipse Trading","Eclipse Trading UK Limited"],
     ["smart","ASSYSTEM","Assystem","Assystem Energy & Infrastructure Limited"],
-    ["smart","EgisGroup","Egis","Egis Transport Solutions Limited"],
     ["greenhouse","monzo","Monzo","Monzo Bank Limited"],
     ["greenhouse","graphcore","Graphcore","Graphcore Limited"],
     ["greenhouse","cloudflare","Cloudflare","Cloudflare Limited"],
@@ -191,6 +192,7 @@ function employmentType(raw="", title="", description="") {
 }
 
 function level(title,text) {
+  if(/early careers? (partner|recruiter|advisor|specialist|coordinator)|graduate recruitment/i.test(title))return "Unclear";
   const req=[...text.matchAll(/\b(\d{1,2})(?:\s*[-–to]+\s*\d+)?\+?\s*years?['’]?\s+(?:of )?(?:[a-z-]+ ){0,4}experience\b/gi)].map(m=>Number(m[1]));
   if (/\b(senior|sr\.?|principal|staff|director|head of|lead|chief|vp|manager|architect)\b/i.test(title)&&!/assistant manager|junior|graduate/i.test(title)) return "Senior title";
   if(req.length) return Math.max(...req)>2?"3+ years indicated":"Minimum 0–2 years";
@@ -198,8 +200,15 @@ function level(title,text) {
   return "Unclear";
 }
 
+function summary(text){
+  const requirement=text.search(/\b\d{1,2}(?:\s*(?:-|–|to)\s*\d+)?\+?\s*years?['’]?\s+(?:of )?(?:[a-z-]+ ){0,4}experience\b/i);
+  const role=text.search(/\b(?:as (?:an?|our) |you will |you.ll |we.re looking for |we are looking for |in this role|your responsibilities|what you.ll do|your role|the opportunity|about the role)\b/i);
+  const start=requirement>=0?requirement:Math.max(0,role);
+  return text.slice(start,start+2600);
+}
+
 function baseJob(source, sponsor, item, fields) {
-  const description = clean(clean(fields.description || ""));
+  const description = clean(clean(fields.description || "")).replace(/&(?:amp;)*lt;.*?&(?:amp;)*gt;/gi," ");
   const evidence = sponsorshipEvidence(`${fields.title} ${description}`);
   if (/talent pool|talent community|register your interest|expression of interest|speculative application|general application|future opportunities/i.test(fields.title)||!description || item.isListed===false || evidence === "excluded") return null;
   if (!inUk(fields.location || "") || (/\b(?:USA|United States|Ontario|Massachusetts|Alabama|Australia|Canada|MA|AL|PA)\b/.test(fields.location)&&!/(England|United Kingdom|\bUK\b)/i.test(fields.location))) return null;
@@ -218,7 +227,7 @@ function baseJob(source, sponsor, item, fields) {
     evidenceQuote: evidence === "stated" ? findEvidenceQuote(description) : "",
     level:level(fields.title,description),
     platform:({workable:"Workable",greenhouse:"Greenhouse",ashby:"Ashby",lever:"Lever",smart:"SmartRecruiters"})[source.kind],
-    description: description.replace(/^.*?(?:about the role|the opportunity|your role|what you.ll do|the role |job description)[: ]+/i,"").slice(0,2600),
+    description: summary(description),
     updatedAt: fields.updatedAt || null,
     publishedAt: fields.publishedAt || null,
     applyUrl: fields.url,
