@@ -30,6 +30,12 @@ details{margin:12px 0}summary{cursor:pointer;color:#165b98}.job{border-top:4px s
 .shell.results{padding-block:12px 32px}.bar,.count-wrap{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.bar{margin-bottom:12px}.count-wrap{margin-right:auto}.count-wrap h2{font-size:22px;margin:0}.count-wrap span{font-size:14px;color:#465969}#cv-options .filters{margin:0 0 10px;max-width:none}#cv-options label.cv-button{margin:0}.cv-note.visible{font-size:14px;text-align:left;margin:6px 0 12px}.job-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.job{min-width:0;padding:16px;overflow-wrap:anywhere}.job .badges{gap:5px;margin-bottom:10px}.job .badge{font-size:12px;padding:3px 6px;line-height:1.3;white-space:normal}.job h3{font-size:19px}.job .meta,.job .company,.job .salary,.job .job-description{margin:0 0 7px;line-height:1.42}.job .job-description{font-size:14px}.card-bottom{gap:7px;font-size:14px}.card-bottom .statusline{font-size:12px}.job-list>.empty,.job-list>.error{grid-column:1/-1}.job .card-bottom button{padding:6px 9px}#pages{margin-top:20px}.last-checked{margin:8px 0;text-align:left}
 @media(max-width:1099px){.job-list{grid-template-columns:repeat(2,minmax(0,1fr))}.main-picks{grid-template-columns:repeat(4,minmax(0,1fr))}.more-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.main-picks .reset{justify-self:start}.main-picks .action{width:100%}}
 @media(max-width:720px){.job-list{grid-template-columns:1fr}.nav{height:51px}.shell.hero{padding-block:11px}.search,.main-picks,.more-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.search{grid-template-columns:minmax(0,1fr) auto}.search .field:first-child{grid-column:1/-1}.search .primary{padding:6px 12px}.field{padding:0 9px}.main-picks .reset{display:none}#reset-mobile{display:block}.count-wrap{width:100%;gap:6px}.count-wrap span{font-size:12px}.count-wrap h2{font-size:18px}.bar{gap:7px}.bar .action,#order{font-size:13px;min-height:36px;padding:6px 8px}.bar .reset{margin-left:auto;padding:5px}.pick{font-size:12px}.pick select,#quick{font-size:14px;padding:6px}.shell.results{padding-top:9px}.job{padding:14px}}
+.job .badge.licence-matched{background:#123967;color:#fff;border-color:#123967}
+.job .badge.licence-missing{background:#b4232d;color:#fff;border-color:#b4232d}
+.job .badge.licence-unknown{background:#edf0f4;color:#39475c;border-color:#bdc8d6}
+.job .badge.undated{background:#eee6ff;color:#54218c;border-color:#cbb3ed}
+.fresh-option{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;margin:10px 0;color:#34475d}
+.fresh-option select{font:inherit;font-weight:600;padding:6px 8px;border:1px solid #8a9aac;border-radius:5px;background:#fff;color:#123967;max-width:100%}
 </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://unpkg.com/mammoth@1.9.0/mammoth.browser.min.js" defer></script>
@@ -58,6 +64,7 @@ details{margin:12px 0}summary{cursor:pointer;color:#165b98}.job{border-top:4px s
 <div id="chosen"></div><span id="guidance" role="status" class="screenreader"></span>
 </section>
 <section class="shell results" id="jobs" aria-labelledby="results-title">
+<div class="fresh-option"><label for="freshness">Missing posting dates</label><select id="freshness"><option value="">Exclude undated jobs</option><option value="include">Include recent activity</option><option value="only">Undated only</option></select><span id="activity-note"></span></div>
 <div class="bar"><div class="count-wrap"><h2 id="results-title">Jobs</h2><span id="result-count" aria-live="polite">Checking sources…</span></div><button type="button" class="action" id="cv-toggle" aria-expanded="false" aria-controls="cv-options">Match CV</button><select id="order" aria-label="Sort by"><option value="">Early careers first</option><option value="recent">Newest posted</option><option value="match">Best match</option></select><button class="reset" type="button" id="reset-mobile">Reset</button></div>
 <div id="cv-options" hidden><div class="filters"><label class="filters cv-button" for="cv-file">Upload CV to match roles <input id="cv-file" type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"></label>
         <button type="button" id="remove-cv" hidden>Clear CV</button>
@@ -70,7 +77,7 @@ details{margin:12px 0}summary{cursor:pointer;color:#165b98}.job{border-top:4px s
     <details class="shell" style="margin-bottom:24px"><summary style="color:var(--blue);cursor:pointer">Search other UK job boards</summary><p>These external searches are separate from our results. Check employer, closing date and visa wording on each advert.</p><div class="small-links" id="external"></div></details>
     <section class="shell" id="how" style="padding:0 0 36px">
       <h2 style="font-size:22px;margin:0 0 9px">How listings are checked</h2>
-      <p style="margin:0;color:#41484b;max-width:850px">We collect published jobs from employer career feeds, HealthJobsUK and Jobs Go Public, check configured employer names against the GOV.UK Skilled Worker register where available, and link straight to the original application page. We exclude jobs without an original posting date and jobs older than two calendar months. Source checks are scheduled every 30 minutes. Some listings are manually reviewed. Check the original advert for early closure. Tech domain uses the employer’s main industry. Agency listings are grouped separately. Experience, work mode and pay filters use detected wording. Missing information is excluded when these filters are set. Salary uses the lower advertised annual amount.</p>
+      <p style="margin:0;color:#41484b;max-width:850px">We collect published jobs from employer career feeds, HealthJobsUK and Jobs Go Public, check configured employer names against the GOV.UK Skilled Worker register where available, and link straight to the original application page. Dark blue indicates a Skilled Worker register match. Red means no match was found under the employer names checked. Neither determines sponsorship for this role. Dated jobs older than two months are excluded. You can include undated roles updated by the employer, first seen on an established feed, or manually reviewed and rechecked within seven days. These signals cannot establish when a job was posted. Source checks are scheduled every 30 minutes. Some listings are manually reviewed. Check the original advert for early closure. Tech domain uses the employer’s main industry. Agency listings are grouped separately. Experience, work mode and pay filters use detected wording. Missing information is excluded when these filters are set. Salary uses the lower advertised annual amount.</p>
     </section>
   </main>
   <footer class="foot"><div class="shell" id="sources"><details><summary>Employer coverage</summary><p id="discovery-info"></p><p class="last-checked" id="last-checked"></p><div id="coverage"></div></details>
@@ -88,7 +95,11 @@ function postingWindow(now=Date.now()){
  const midnight=Date.parse(date+'T00:00:00Z');
  const offset=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',hourCycle:'h23'}).format(midnight));
  const lower=midnight-offset*3600000;
- return j=>{if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
+ return j=>{if(!j.publishedAt){
+   const ts=Date.parse(j.activityAt);
+   return ['Updated','First seen','Reviewed'].includes(j.activityKind)&&ts<=now&&ts>=now-7*86400000;
+ }
+ if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
     const state={jobs:[],cv:null,loading:false};
@@ -143,7 +154,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     const early=j=>/^(Entry route|Minimum 0–2)/.test(j.level);
     const rank=j=>early(j)?0:j.level==='Unclear'?1:2;
     const words=t=>String(t||'').toLowerCase().replace(/\bml\b/g,'machine learning').replace(/\bai\b/g,'artificial intelligence').replace(/\bswe\b/g,'software engineer').replace(/\bqa\b/g,'quality assurance').replace(/\bjr\b/g,'junior').replace(/\bengineering\b/g,'engineer').match(/[a-z0-9+#]+/g)||[];
-    const fields=['query','location','skill','type-filter','experience','platform','age','order','profile','licence','wording','employers','mode','pay','years','saved','domain'];
+    const fields=['query','location','skill','type-filter','experience','platform','age','order','profile','licence','wording','employers','mode','pay','years','saved','domain','freshness'];
     const categories={
       business:['Business Analyst',/\b(business|systems?|digital|technical business) analysts?\b/i],
       security:['Cybersecurity',/\b(cyber ?security|SOC analyst|information security|security analyst)\b/i],
@@ -159,6 +170,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     let activeRole=Object.keys(categories).concat(['it','all']).includes(params.get('role'))?params.get('role'):'it';
     for(const id of ['profile','licence','wording','domain','employers'])if(params.has(id))$(id).value=params.get(id);
     if(params.has('nhs'))$('employers').value='nhs';
+    if(['include','only'].includes(params.get('undated')))$('freshness').value=params.get('undated');
     if(params.get('days')==='all'||params.has('nhs'))$('age').value='';
     const labels={stated:'Sponsorship stated',considered:'Sponsorship considered',silent:'Sponsorship unspecified',no:'No sponsorship offered',check:'Check restrictions'};
     const statusText={matched:'Skilled Worker match',missing:'No register match',unknown:'Licence unverified'};
@@ -209,21 +221,21 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       if(typeof group!=='string')group=activeRole;
       const [query,loc,skill,type,exp,platform,age,order]=fields.map(id=>$(id).value.trim());
       const now=new Date().toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
-      const recentDate=postingWindow();
+      const recentDate=postingWindow(),freshness=$('freshness').value;
       const q=counts?[]:words(query);
       const alias=Object.keys(categories).find(k=>categories[k][0].toLowerCase()===query.toLowerCase());
       const found=state.jobs.filter(j=>{
         const title=q.length?words(j.title):[];
-        return recentDate(j)&&
+        return recentDate(j)&&(j.publishedAt?freshness!=='only':Boolean(freshness))&&
           (q.length?(alias?matchRole(j,alias):q.every(w=>title.includes(w))):matchRole(j,group)) && words(loc).every(w=>words(j.location).includes(w)) &&
           words(skill).every(w=>words(j.employer+' '+j.description+' '+j.title).includes(w)) &&
           (!type||j.employmentType===type)&&(!platform||platform===j.platform)&&
           (!exp||(exp==='early'?early(j):exp===j.level))&&
-          (!j.reviewUntil||Date.parse(j.reviewUntil)>Date.now())&&(!j.closing||now<j.closing)&&(!age||(j.publishedAt&&Date.parse(j.publishedAt)>=Date.now()-age*86400000&&Date.parse(j.publishedAt)<=Date.now()))&&
+          (!j.reviewUntil||Date.parse(j.reviewUntil)>Date.now())&&(!j.closing||now<j.closing)&&(!age||(Date.parse(j.publishedAt||j.activityAt)>=Date.now()-age*86400000))&&
           eligible(j);
       });if(counts)return found;return found.map(j=>({...j,cv:matchScore(j),score:(query&&j.title.toLowerCase().includes(query.toLowerCase())?20:0)}))
         .sort((a,b)=>(!order&&rank(a)-rank(b))||(order!=='recent'&&((b.cv?.score||0)+b.score-(a.cv?.score||0)-a.score))||
-          (Date.parse(b.publishedAt)||0)-(Date.parse(a.publishedAt)||0)||(Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0));
+          (Date.parse(b.publishedAt||b.activityAt)||0)-(Date.parse(a.publishedAt||a.activityAt)||0)||(Date.parse(b.activityAt||b.updatedAt)||0)-(Date.parse(a.activityAt||a.updatedAt)||0));
     }
     function preview(t){return String(t||'').replace(/&(?:amp;)*lt;/gi,'<').replace(/&(?:amp;)*gt;/gi,'>').replace(/<[^>]*(>|$)/g,' ').replace(/\s+/g,' ').trim()}
     function populate(data){
@@ -234,7 +246,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       if(!total)$('platform').add(new Option('Jobs Go Public','Jobs Go Public'));
 
 
-      $('public-note').textContent=!total?'No dated Jobs Go Public roles in this window.':data.issues?.some(x=>x.source==='Jobs Go Public')?'Jobs Go Public · Reviewed listings only. Check the original advert for early closure.':'Jobs Go Public · Check closing dates on the original adverts.';
+      $('public-note').textContent=!total?'No Jobs Go Public roles in this window.':data.issues?.some(x=>x.source==='Jobs Go Public')?'Jobs Go Public · Reviewed listings only. Check the original advert for early closure.':'Jobs Go Public · Check closing dates on the original adverts.';
       if(params.get('source')==='jgp')$('platform').value='Jobs Go Public';
       const found=state.jobs.filter(j=>j.discovered);
       $('discovery-info').textContent=data.discovery?'Automatic discovery checked '+data.discovery.checked+' register names and attempted '+data.discovery.pages+' company pages. '+new Set(found.map(j=>j.employer)).size+' employers supplied '+found.length+' UK roles. Employers found here include '+([...new Set(found.map(j=>j.employer))].join(', ')||'none in this snapshot')+'.':'';
@@ -245,6 +257,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     $('query').addEventListener('input',()=>{activeRole='all'});
     function render(page=1){
       if(typeof page!=='number')page=1;
+      if($('freshness').value==='only'&&Number($('age').value)>7)$('age').value='';
       updateRoles();const jobs=filterJobs();
       const size=24, pages=Math.ceil(jobs.length/size), nav=$('pages');
       nav.replaceChildren();nav.hidden=pages<2;
@@ -252,9 +265,17 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
         const go=(label,n)=>{const b=document.createElement('button');b.type='button';b.disabled=n<1||n>pages;b.textContent=label;b.onclick=()=>{render(n);$('jobs').scrollIntoView()};return b};
         nav.append(go('← Previous',page-1),'Page '+page+' of '+pages,go('Next →',page+1));
       }
-      $('result-count').textContent=state.jobs.length?`${jobs.length} of ${state.jobs.length} posted in the last 2 months`:'No verified live roles from the checked sources';
-      if(!jobs.length){list.innerHTML=`<div class="empty"><h3>${state.jobs.length?'No roles match these filters':'No live listings verified right now'}</h3><p>${state.jobs.length?'Only dated jobs from the last two months appear. Try fewer filters or a shorter title.':'The site does not add sample vacancies. Try refreshing later or check the original employer career pages below.'}</p></div>`;return;}
-      list.innerHTML=jobs.slice((page-1)*size,page*size).map(job=>{const m=job.cv;const date=job.publishedAt||job.updatedAt;return `<article class="job"><div class="badges"><span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge">${statusText[job.licence]}</span>${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span></div><h3>${escapeHtml(job.title)}</h3><p class="company">${escapeHtml(job.employer)} · ${escapeHtml(job.platform)}</p>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,job.reviewed&&job.platform==="Jobs Go Public"?10:16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):'Updated'} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):"Open in source feed"}</span>`}<button type="button" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply directly ↗</a></div></article>`;}).join('');}
+      const extra=jobs.filter(j=>!j.publishedAt).length;
+      const mode=$('freshness').value;
+      $('activity-note').textContent=mode?'Activity in the last 7 days. Original posting date unknown.':'Undated jobs with recent activity: '+state.jobs.filter(j=>!j.publishedAt).length;
+      $('order').querySelector('[value="recent"]').textContent=mode?'Latest post or activity':'Newest posted';
+      $('age').previousElementSibling.textContent=mode?'Posted or active':'Date posted';
+      $('age').setAttribute('aria-label',mode?'Posted or active':'Date posted');
+      $('age').options[0].textContent=mode==='only'?'Last 7 days of activity':'Last 2 months';
+      for(const opt of $('age').options)opt.disabled=mode==='only'&&Number(opt.value)>7;
+      $('result-count').textContent=state.jobs.length?jobs.length+' jobs'+(mode?' · '+extra+' undated':' · posted in the last 2 months'):'No verified live roles from the checked sources';
+      if(!jobs.length){list.innerHTML=`<div class="empty"><h3>${state.jobs.length?'No roles match these filters':'No live listings verified right now'}</h3><p>${state.jobs.length?'Try fewer filters or include listings with recent activity.':'The site does not add sample vacancies. Try refreshing later or check the original employer career pages below.'}</p></div>`;return;}
+      list.innerHTML=jobs.slice((page-1)*size,page*size).map(job=>{const m=job.cv;const date=job.publishedAt||job.activityAt;return `<article class="job"><div class="badges"><span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge licence-${job.licence}">${statusText[job.licence]}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span></div><h3>${escapeHtml(job.title)}</h3><p class="company">${escapeHtml(job.employer)} · ${escapeHtml(job.platform)}</p>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,job.reviewed&&job.platform==="Jobs Go Public"?10:16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):"Open in source feed"}</span>`}<button type="button" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply directly ↗</a></div></article>`;}).join('');}
     async function loadJobs(){if(state.loading)return;state.loading=true;$('result-count').textContent='Checking original job sources…';$('last-checked').textContent='Checking sponsor register…';list.innerHTML='<div class="empty"><h3>Checking direct career feeds</h3><p>Only open roles from employer and trust boards will appear here.</p></div>';try{const response=await fetch('/api/jobs',{headers:{accept:'application/json'},signal:AbortSignal.timeout(55000)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Live verification is unavailable');state.jobs=Array.isArray(data.jobs)?data.jobs.filter(postingWindow()).map(j=>({...j,licence:j.agency||j.groupBoard||data.registerAvailable===false?'unknown':j.sponsorEntity?'matched':'missing',evidence:j.evidence==='licensed-silent'?'silent':j.evidence})):[];populate(data);const checked=data.checkedAt?new Date(data.checkedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'just now';const mode=({shared:'Saved results',refreshed:'Fresh results',fallback:'Refresh failed · Previous results',partial:'Partial results',uncached:'Live check'})[data.snapshot]||'Feeds checked';
       $('last-checked').textContent=mode+' · '+checked+' · Register '+(data.registerAvailable===false?'unavailable':'checked');$('source-status').textContent=`${data.healthySourceCount??0} of ${data.sourceCount??0} sources responding`;if(data.issues?.length){$('status-dot').classList.add('warn');$('source-status').title=data.issues.map(x=>`${x.source}: ${x.message}`).join(' · ');}else{$('status-dot').classList.remove('warn');}render();}catch(error){state.jobs=[];$('last-checked').textContent='Unable to verify sources';$('source-status').textContent='Live source check unavailable';$('status-dot').classList.add('warn');const reason=error.name==='TimeoutError'?'The live check took too long.':error.message;list.innerHTML=`<div class="error"><h3>No unverified jobs shown</h3><p>${escapeHtml(reason)} Refresh the page to try the original sources again.</p></div>`;$('result-count').textContent='0 verified listings';}finally{state.loading=false;}}
     $('search-form').addEventListener('submit',event=>{event.preventDefault();render();$('jobs').scrollIntoView({behavior:'smooth'});});
