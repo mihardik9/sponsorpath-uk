@@ -770,10 +770,10 @@ async function publicJobs(sponsors){
   if(!jobs.length)throw Error('IT links '+paths.length+', read '+read+', structured '+parsed+', open 0');
   return jobs;
 }
-// Public reads share one feed snapshot per three-hour UTC window.
+// Public reads share one feed snapshot per 30-minute UTC window.
 // Store compressed JSON to stay below the runtime cache item limit.
 const {gzipSync,gunzipSync}=require('node:zlib');
-const windowMs=3*60*60*1000;
+const windowMs=30*60*1000;
 function postingWindow(now=Date.now()){
  const calendar=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'});
  const [year,month,day]=calendar.format(now).split('-').map(Number);
@@ -879,7 +879,10 @@ async function discover(sponsors){
   function add(s){if(!s||known.has(boardKey(s)))return;known.add(boardKey(s));found.push(s)}
   const pages=Promise.allSettled(companyPages.map(officialBoard));
   const pool=sponsorCandidates(sponsors),batch=16;
-  const prior=(previous?.sources||[]).filter(s=>s.discovered==='register'&&sponsors.has(normaliseName(s.employer))&&slot-s.slot<56);
+  // Preserve the seven-day discovery history across the old three-hour slot format.
+  const prior=(previous?.sources||[])
+    .map(s=>({...s,slot:Math.floor(s.slot*(previous.windowMs||10800000)/windowMs)}))
+    .filter(s=>s.discovered==='register'&&sponsors.has(normaliseName(s.employer))&&(slot-s.slot)*windowMs<7*86400000);
   const start=(previous?.cursor||0)%Math.max(1,pool.length);
   const sample=pool.slice(start,start+batch);
   const stop=Date.now()+4800;
@@ -904,7 +907,7 @@ async function discover(sponsors){
   }
   for(const result of await pages)add(result.value);
   prior.forEach(add);
-  const result={slot,cursor:pool.length?(start+visited)%pool.length:previous?.cursor||0,checked,pages:companyPages.length,sources:found.slice(0,40)};
+  const result={slot,windowMs,cursor:pool.length?(start+visited)%pool.length:previous?.cursor||0,checked,pages:companyPages.length,sources:found.slice(0,40)};
   if(sponsors.size&&store)try{await store.set(key,result,{ttl:604800})}catch{}
   return result;
 }
