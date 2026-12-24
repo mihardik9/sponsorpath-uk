@@ -55,3 +55,27 @@ test('read-only API preserves no-query response, supports pagination and refuses
     assert.equal((await call()).status,503);
   }finally{if(previous===undefined)delete process.env.SPONSORPATH_SNAPSHOT_FILE;else process.env.SPONSORPATH_SNAPSHOT_FILE=previous;await fs.rm(dir,{recursive:true,force:true});}
 });
+test('target junior IT roles beat senior titles and unrelated entry roles',()=>{
+  assert.ok(w.juniorScore({title:'Junior Data Engineer',level:'Entry route'})>w.juniorScore({title:'Senior Data Engineer',level:'Senior title'}));
+  assert.ok(w.juniorScore({title:'Graduate ML Engineer',level:'Entry route'})>w.juniorScore({title:'Graduate Sales Associate',level:'Entry route'}));
+  assert.ok(w.juniorScore({title:'Business Analyst',level:'Minimum 0–2 years'})>w.juniorScore({title:'Lead DevOps Engineer',level:'Senior title'}));
+});
+test('Amazon uses exact official job paths and explicit UK country',()=>{
+  const row={country_code:'GBR',id_icims:'10635077',job_path:'/en/jobs/10635077/icqa-data-analyst'};
+  assert.equal(w.amazonPath(row),'https://www.amazon.jobs/en/jobs/10635077/icqa-data-analyst');
+  for(const bad of [{country_code:'USA'},{job_path:'https://other.example/en/jobs/10635077/icqa-data-analyst'},{job_path:'/en/jobs/42/icqa-data-analyst'}])assert.equal(w.amazonPath({...row,...bad}),null);
+});
+test('direct Greenhouse employer URLs with distinct requisition IDs stay distinct',()=>{
+  const make=id=>({platform:'Greenhouse',applyUrl:'https://stripe.com/jobs/search?gh_jid='+id});
+  assert.notEqual(w.vacancyKey(make(1)),w.vacancyKey(make(2)));
+});
+test('coverage report explicitly records failed sources and freshness',()=>{
+  const now=new Date().toISOString();
+  const report=w.coverageReport({checkedAt:now,registerAvailable:true,sourceCount:2,healthySourceCount:1,jobs:[{title:'Junior Data Analyst',level:'Entry route',publishedAt:now,employer:'Example'}],feeds:[['Example','Greenhouse',1,null],['Other','Workday',0,'Timeout']]});
+  assert.equal(report.jobs,1);assert.equal(report.targetIT,1);assert.equal(report.postedLast24h,1);assert.equal(report.feeds[1].error,'Timeout');
+});
+test('bounded source scheduler preserves result order and concurrency',async()=>{
+  let active=0,peak=0;
+  const result=await w.boundedMap([1,2,3,4,5],2,async x=>{active++;peak=Math.max(active,peak);await new Promise(r=>setTimeout(r,5));active--;return x*2;});
+  assert.deepEqual(result,[2,4,6,8,10]);assert.equal(peak,2);
+});
