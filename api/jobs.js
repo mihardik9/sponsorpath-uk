@@ -41,7 +41,7 @@ async function reviewedJob(row,sponsors){
  let [employer,sector,platform,title,location,url,publishedAt,closing,description,salary,marker]=row;
  const uk=new Date().toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
  if(closing&&(closing<=uk||(publishedAt&&!postingWindow()({publishedAt}))))return null;
- const response=await fetch(url,{signal:AbortSignal.timeout(6500)});
+ const response=await fetch(url,{timeoutMs:6500});
  if(!response.ok||new URL(response.url).hostname!==new URL(url).hostname)return null;
  const html=await response.text();
  if(marker){
@@ -63,9 +63,15 @@ async function reviewedJob(row,sponsors){
  const job=baseJob(source,findSponsor(source,sponsors),{},{id:url.split('/').pop(),url,title,location,publishedAt,description,salary});
  return job?{...job,platform,closing:closing||job.closing}:null;
 }
+function vacancyKey(job){
+  const u=new URL(job.applyUrl);const path=u.origin+u.pathname.replace(/\/apply\/?$|\/$/i,'');
+  if(job.platform==='Oracle Taleo')return path+'?job='+u.searchParams.get('job');
+  const id=u.searchParams.get('gh_jid');
+  return id&&/^\d+$/.test(id)?path+'?gh_jid='+id:path;
+}
 function mergeDirect(existing,extra){
  const key=j=>[j.employer,j.title,j.location.split(',')[0]].map(leadKey).join('|');
- const canonical=j=>j.platform==='Oracle Taleo'?j.applyUrl:j.applyUrl.split(/[?#]/)[0].replace(/\/apply\/?$|\/$/i,'').toLowerCase();
+ const canonical=j=>vacancyKey(j).toLowerCase();
  const seen=new Set(existing.flatMap(j=>[canonical(j),key(j)]));
  for(const j of extra){if(seen.has(canonical(j))||seen.has(key(j)))continue;seen.add(canonical(j));seen.add(key(j));existing.push(j)}
  return existing;
@@ -290,7 +296,7 @@ function csvRows(text) {
 async function fetchText(url, timeoutMs = 14000) {
   const response = await fetch(url, {
     headers: { "user-agent": "SponsorPathUK/1.0 (+direct public careers feeds)" },
-    signal: AbortSignal.timeout(timeoutMs),
+    timeoutMs:timeoutMs,
   });
   if (!response.ok) throw new Error(`Source returned ${response.status}`);
   return response.text();
@@ -351,6 +357,11 @@ function linkIsFromSource(value, source) {
   if(source.discovered)return directLink(value,source);
   try {
     const u=new URL(value);
+    if(source.kind==='greenhouse'&&u.protocol==='https:'&&!u.username&&!u.password&&!u.port){
+      const id=u.searchParams.get('gh_jid');
+      const exact={databricks:['databricks.com','/company/careers/open-positions/job'],stripe:['stripe.com','/jobs/search'],datadog:['careers.datadoghq.com','/detail/'+id+'/']}[source.board];
+      if(exact&&u.hostname===exact[0]&&u.pathname===exact[1]&&/^\d+$/.test(id||''))return true;
+    }
     if(source.kind==="greenhouse"&&u.protocol==="https:"&&({"www.janestreet.com":"janestreet","www.mongodb.com":"mongodb","www.cloudflare.com":"cloudflare"})[u.hostname]===source.board)return true;
     return u.protocol==="https:" && !u.username && !u.password &&
       (source.kind==="workable"?u.hostname==="apply.workable.com":source.kind==="smart" ? u.hostname==="jobs.smartrecruiters.com" :
@@ -477,6 +488,7 @@ function findEvidenceQuote(description,evidence){
 async function pullSource(source, sponsor) {
   if(source.kind==="workable"){
     const data=JSON.parse(await fetchText("https://www.workable.com/api/accounts/"+source.board+"?details=true",9500));
+    if(!Array.isArray(data.jobs))throw Error('Invalid Workable listing schema');
     return data.jobs.filter(j=>j.shortcode&&/^[a-z0-9]+$/i.test(j.shortcode)&&/^(gb|uk|united kingdom)$/i.test(j.country||j.location?.country||j.country_code)).map(j=>baseJob(source,sponsor,j,{
       id:j.shortcode,title:j.title,location:[j.city||j.location?.city,"UK"].filter(Boolean).join(", "),description:[j.description,j.requirements,j.benefits].join(" "),type:j.employment_type,url:source.careerUrl+"/j/"+j.shortcode+"/",publishedAt:j.published_on||j.published_at||null,updatedAt:j.updated_at||j.updated_on||null
     })).filter(Boolean)
@@ -487,14 +499,14 @@ async function pullSource(source, sponsor) {
     const read=async(q,offset=0)=>JSON.parse(await fetchText(root+"?country=gb&limit=100&offset="+offset+q,5500));
     const responses=await Promise.allSettled(terms.map(q=>read(q)));
     const first=responses.at(-1)?.value;
-    const pages=responses.map(r=>({value:r.value?.content}));
+    const pages=responses.map(r=>({value:Array.isArray(r.value?.content)?r.value.content:undefined}));
     if(first?.totalFound>100){
       const extra=await Promise.allSettled(rotatingPages(Math.ceil(first.totalFound/100),workerMode?8:1).map(async n=>(await read("",n*100)).content));
       pages.push(...extra);
     }
     if(pages.every(x=>!x.value))throw Error("Board unavailable");
     const entries=[...new Map(pages.flatMap(x=>x.value||[]).map(j=>[j.id,j])).values()];
-    const picks=entries.filter(j=>j.location?.country?.toLowerCase()==="gb").sort((a,b)=>Number(/data analyst|insight analyst|BI analyst/i.test(b.name))-Number(/data analyst|insight analyst|BI analyst/i.test(a.name))||Number(tech.test(b.name))-Number(tech.test(a.name))||Number(level(b.name,"")==="Entry route")-Number(level(a.name,"")==="Entry route")||(b.releasedDate||'').localeCompare(a.releasedDate||''));
+    const picks=entries.filter(j=>/^(gb|gbr|uk|united kingdom)$/i.test(j.location?.country||"")&&(!workerMode||portalIT.test(j.name))).sort((a,b)=>workerMode?juniorScore(b)-juniorScore(a):Number(/data analyst|insight analyst|BI analyst/i.test(b.name))-Number(/data analyst|insight analyst|BI analyst/i.test(a.name))||Number(tech.test(b.name))-Number(tech.test(a.name))||Number(level(b.name,"")==="Entry route")-Number(level(a.name,"")==="Entry route")||(b.releasedDate||'').localeCompare(a.releasedDate||''));
     const selected=rotatingDetails(picks,workerMode?100:22);
     const results=[];
     for(let i=0;i<selected.length;i+=6)results.push(...await Promise.allSettled(selected.slice(i,i+6).map(async j=>{
@@ -510,12 +522,13 @@ async function pullSource(source, sponsor) {
   else if (source.kind === "ashby") url = `https://api.ashbyhq.com/posting-api/job-board/${source.board}?includeCompensation=true`;
   else url = `https://api.${source.eu?'eu.':''}lever.co/v0/postings/${source.board}?mode=json&limit=1000`;
 
-  const response = await fetch(url, { headers: { "user-agent": "SponsorPathUK/1.0" }, signal: AbortSignal.timeout(14000) });
+  const response = await fetch(url, { headers: { "user-agent": "SponsorPathUK/1.0" }, timeoutMs:14000 });
   if (!response.ok) throw new Error(`Public careers feed returned ${response.status}`);
   const payload = await response.json();
   let rawJobs;
-  if (source.kind === "lever") rawJobs = Array.isArray(payload) ? payload : [];
-  else rawJobs = payload.jobs || [];
+  if (source.kind === "lever") rawJobs = payload;
+  else rawJobs = payload.jobs;
+  if(!Array.isArray(rawJobs))throw Error("Invalid public careers feed schema");
   const jobs = [];
   for (const item of rawJobs) {
     const fields = source.kind === "greenhouse" ? {
@@ -673,7 +686,7 @@ async function trustDirectory(sponsors){
     if(org)links.set(a[2],{org,id:a[2],url:root+a[1]});
   }
   return portalDetails([...links.values()].slice(0,12),async ({org,id,url})=>{
-    const r=await fetch(url,{signal:AbortSignal.timeout(5200)});
+    const r=await fetch(url,{timeoutMs:5200});
     if(!r.ok||new URL(r.url).origin!==root||!r.url.includes('-v'+id))return null;
     const page=await r.text(),post=jobSchema(page),text=clean(page);
     if(!/Apply online now|Apply for this job/i.test(text)||/vacancy .*?is now closed|no longer accepting applications/i.test(text))return null;
@@ -705,7 +718,7 @@ async function trusts(sponsors){
     if(!reviewedIds.has(ref))return null;
     const verifiedCopy=Date.now()<Date.parse(reviewUntil)?{...j,reviewUntil}:null;
     let response;
-    try{response=await fetch(j.applyUrl,{signal:AbortSignal.timeout(7000)})}catch{return verifiedCopy}
+    try{response=await fetch(j.applyUrl,{timeoutMs:7000})}catch{return verifiedCopy}
     if([403,429,500,502,503,504].includes(response.status))return verifiedCopy;
     if(!response.ok||new URL(response.url).hostname!=='www.healthjobsuk.com')return null;
     const html=await response.text(),text=clean(html);
@@ -863,7 +876,7 @@ async function publicJobs(sponsors){
   for(const path of seeds.keys())paths.add(path);
   const jobs=[];let parsed=0,read=0;
   async function detail(path){
-    const url=host+path,r=await fetch(url,{signal:AbortSignal.timeout(4200)});
+    const url=host+path,r=await fetch(url,{timeoutMs:4200});
     if(!r.ok||new URL(r.url).origin!==host||new URL(r.url).pathname.replace(/\/$/,'')!==path)throw Error('Advert unavailable');
     const html=await r.text(),text=clean(html);read++;
     if(/this (?:job|vacancy|advert) (?:has (?:expired|closed)|is no longer available)|no longer accepting applications|position has been filled/i.test(text))return;
@@ -922,9 +935,56 @@ function postingWindow(now=Date.now()){
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
 const cacheKey='sponsorpath-uk50-v3';
-const collectorVersion='foundation-v2';
+const collectorVersion='foundation-v2-phase34';
 const workerMode=process.env.SPONSORPATH_WORKER==='1';
+// Live-probed public ATS boards; no parent-company licence inferred from global branding.
+if(workerMode)for(const [board,employer] of [
+  ['databricks','Databricks'],['stripe','Stripe'],['deliveroo','Deliveroo'],
+  ['datadog','Datadog'],['anthropic','Anthropic'],['canonical','Canonical'],['gocardless','GoCardless']
+]){
+  SOURCES.push({kind:'greenhouse',board,employer,sector:'tech',legalNames:[],group:true,agency:false,careerUrl:'https://job-boards.greenhouse.io/'+board});
+}
 let inflight;
+// Worker-only request pool; timeout starts when a request actually gets a slot.
+const networkQueue=[],hostActive=new Map(),hostPaused=new Map();
+let networkActive=0;
+function drainNetwork(){
+  while(networkActive<8){
+    const index=networkQueue.findIndex(x=>(hostActive.get(x.host)||0)<2);
+    if(index<0)return;
+    const task=networkQueue.splice(index,1)[0];
+    networkActive++;hostActive.set(task.host,(hostActive.get(task.host)||0)+1);
+    Promise.resolve().then(task.run).then(task.resolve,task.reject).finally(()=>{
+      networkActive--;hostActive.set(task.host,hostActive.get(task.host)-1);drainNetwork();
+    });
+  }
+}
+async function fetch(url,options={}){
+  const {timeoutMs=14000,...opts}=options;
+  const native=()=>globalThis.fetch(url,{...opts,signal:AbortSignal.timeout(workerMode?Math.max(timeoutMs,12000):timeoutMs)});
+  if(!workerMode)return native();
+  const host=new URL(url).hostname;
+  return new Promise((resolve,reject)=>{
+    networkQueue.push({host,resolve,reject,run:async()=>{
+      if((hostPaused.get(host)||0)>Date.now())throw Error('Source deferred: Retry-After');
+      const response=await native();
+      if(response.status===429||response.status===503){
+        const raw=response.headers.get('retry-after');
+        const delay=raw?(Number.isFinite(Number(raw))?Number(raw)*1000:Date.parse(raw)-Date.now()):60000;
+        hostPaused.set(host,Date.now()+Math.max(1000,Math.min(3600000,delay||60000)));
+      }
+      return response;
+    }});drainNetwork();
+  });
+}
+async function boundedMap(rows,limit,one){
+  const result=new Array(rows.length);let cursor=0;
+  await Promise.all(Array.from({length:Math.min(limit,rows.length)},async()=>{
+    while(cursor<rows.length){const i=cursor++;result[i]=await one(rows[i]);}
+  }));
+  return result;
+}
+
 const fs=require('node:fs/promises');
 const path=require('node:path');
 function atomicJson(file,value){
@@ -1006,7 +1066,7 @@ function directLink(value,source){
 }
 const boardKey=s=>s.kind+':'+s.board.toLowerCase();
 async function officialBoard([employer,careerUrl,allowed,legal,sector]){
-  const res=await fetch(careerUrl,{redirect:'error',signal:AbortSignal.timeout(4200)});
+  const res=await fetch(careerUrl,{redirect:'error',timeoutMs:4200});
   if(!res.ok||!res.headers.get('content-type')?.includes('text/html'))return;
   const html=(await res.text()).slice(0,1800000);
   for(const m of html.matchAll(/<(?:a|iframe)\b[^>]*?\s(?:href|src)=["']https:\/\/([a-z0-9.-]+)\/([a-z0-9._-]{2,64})(?=[/?#"'])/gi)){
@@ -1044,7 +1104,7 @@ async function discover(sponsors){
     // Look for public Lever boards alongside Greenhouse. Require the registered company name in the advert.
   const leverChecks=Promise.allSettled(sample.slice(0,6).map(async ([board,name])=>{
     if(known.has('lever:'+board))return;
-    const response=await fetch('https://api.lever.co/v0/postings/'+board+'?mode=json&limit=10',{redirect:'error',signal:AbortSignal.timeout(2300)});
+    const response=await fetch('https://api.lever.co/v0/postings/'+board+'?mode=json&limit=10',{redirect:'error',timeoutMs:2300});
     if(!response.ok)return;
     const rows=await response.json();
     const legal=x=>' '+normaliseName(clean(x)).replace(/\blimited\b/g,'ltd')+' ';
@@ -1058,7 +1118,7 @@ async function discover(sponsors){
       visited++;if(known.has('greenhouse:'+board))return;
       checked++;
       const url='https://boards-api.greenhouse.io/v1/boards/'+board;
-      const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(1400)});
+      const res=await fetch(url,{redirect:'error',timeoutMs:1400});
       if(!res.ok)return;
       const data=await res.json();
       // Never infer the registered entity from a similar trading name.
@@ -1074,7 +1134,7 @@ async function discover(sponsors){
   for(const result of await pages)add(result.value);
   await leverChecks;
   prior.forEach(add);
-  const result={slot,windowMs,cursor:pool.length?(start+visited)%pool.length:previous?.cursor||0,checked,pages:companyPages.length,sources:found.slice(0,40)};
+  const result={slot,windowMs,cursor:pool.length?(start+visited)%pool.length:previous?.cursor||0,checked,pages:companyPages.length,sources:found.slice(0,workerMode?100:40)};
   if(sponsors.size&&store)try{await store.set(key,result,{ttl:604800})}catch{}
   return result;
 }
@@ -1198,7 +1258,37 @@ function checkWatchlist(outcomes,trust){
   }));
 }
 
+function amazonPath(row){
+  if(!/^(?:GBR?|UK|United Kingdom)$/i.test(row.country_code||row.country||''))return null;
+  const id=String(row.id_icims||'');
+  const p=String(row.job_path||'');
+  if(!/^\d+$/.test(id)||!new RegExp('^/en/jobs/'+id+'/[a-z0-9-]+/?$','i').test(p))return null;
+  return 'https://www.amazon.jobs'+p;
+}
+async function amazonPublic(site,register){
+  const root='https://www.amazon.jobs/en/search.json';
+  const queries=['data analyst','data engineer','business analyst','devops','machine learning','data scientist','graduate software'];
+  const pages=await boundedMap(queries,3,async q=>{
+    try{
+      const response=await fetch(root+'?'+new URLSearchParams({'country[]':'GBR',base_query:q,offset:'0',result_limit:'50',sort:'recent'}),{timeoutMs:12000});
+      if(!response.ok)throw Error('Amazon HTTP '+response.status);
+      const json=await response.json();if(!Array.isArray(json.jobs))throw Error('Invalid Amazon response');
+      return json.jobs;
+    }catch{return null;}
+  });
+  if(pages.every(x=>x===null))throw Error('Amazon search unavailable');
+  const rows=new Map();
+  for(const row of pages.flatMap(x=>x||[])){const url=amazonPath(row);if(url&&portalIT.test(row.title||''))rows.set(url,{...row,url});}
+  return portalDetails(rotatingDetails([...rows.values()].sort(portalOrder),40),async row=>{
+    const r=await fetch(row.url,{timeoutMs:12000});
+    if(!r.ok||new URL(r.url).origin!=='https://www.amazon.jobs'||!new URL(r.url).pathname.startsWith('/en/jobs/'+row.id_icims+'/'))throw Error('Amazon advert unavailable');
+    const html=await r.text(),post=jobSchema(html);
+    if(!post.description)return null;
+    return portalJob([site[0],site[1],site[2],'https://www.amazon.jobs/en/search'],register,row.url,post,{title:row.title,location:(row.city||row.location||'')+', UK',posted:parseDeadline(row.posted_date)?.slice(0,10)});
+  });
+}
 async function directUK(site,register){
+  if(workerMode&&site[1]==='Amazon')return amazonPublic(site,register);
   const [,employer,,home]=site,origin=new URL(home).origin;
   const entries=new Map(),slot=Math.floor(Date.now()/windowMs);
   const put=(path,title,loc,posted)=>{
@@ -1244,7 +1334,7 @@ async function directUK(site,register){
   }
   if(!entries.size)throw Error('No readable IT advert links in the current search');
   return portalDetails(rotatingDetails([...entries.values()].sort(portalOrder),workerMode?40:12),async row=>{
-    const response=await fetch(row.url,{signal:AbortSignal.timeout(5000)});
+    const response=await fetch(row.url,{timeoutMs:5000});
     if(!response.ok||new URL(response.url).origin!==origin||new URL(response.url).pathname.replace(/\/$/,'')!==new URL(row.url).pathname.replace(/\/$/,''))throw Error('Advert unavailable');
     const html=await response.text(),text=clean(html),post=jobSchema(html);
     if(/no longer (?:accepting applications|available)|vacancy has closed|job has expired|position has been filled/i.test(text))return null;
@@ -1317,7 +1407,15 @@ function rotatingDetails(rows,limit,slot=Math.floor(Date.now()/windowMs)){
   const fixed=Math.min(3,Math.floor(limit/3)),rest=rows.slice(fixed),size=limit-fixed,start=slot*size%rest.length;
   return rows.slice(0,fixed).concat(Array.from({length:size},(_,i)=>rest[(start+i)%rest.length]));
 }
-const portalOrder=(a,b)=>Number(/data analyst|graduate|junior|early career|apprentice|entry.level|intern\b/i.test(b.title))-Number(/data analyst|graduate|junior|early career|apprentice|entry.level|intern\b/i.test(a.title));
+const targetIT=/\b(?:data analyst|data engineer|data scient(?:ist|ific)?|business analyst|business intelligence|BI analyst|devops|MLOps|AI engineer|ML engineer|machine learning|analytics engineer|site reliability|cloud engineer|platform engineer|software engineer|software developer|cyber security|information security)\b/i;
+function juniorScore(job){
+  const title=String(job.title||job.name||'');
+  const senior=/\b(?:senior|sr|lead|principal|staff|director|head of|chief|vp|manager|architect)\b/i.test(title)&&!/\b(?:assistant|junior|graduate)\b/i.test(title);
+  const entry=/\b(?:junior|jr|graduate|trainee|apprentice|intern(?:ship)?|placement|entry.level|early career)\b/i.test(title);
+  const level=job.level||'';
+  return (targetIT.test(title)?60:tech.test(title)?25:0)+(senior||level==='Senior title'?-45:level==='3+ years indicated'?-10:entry||level==='Entry route'?55:level==='Minimum 0–2 years'?45:0);
+}
+const portalOrder=(a,b)=>juniorScore(b)-juniorScore(a);
 function jobSchema(html){
   for(const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)){
     try{const root=JSON.parse(m[1]);const job=[].concat(root['@graph']||root).find(j=>[].concat(j?.['@type']).includes('JobPosting'));if(job)return job}catch{}
@@ -1349,7 +1447,7 @@ function portalJob(site,register,url,job,fallback={}){
   return {...j,platform,sourceUrl:home,groupBoard:!sponsor&&!legal&&!entity};
 }
 async function boardRequest(url,options={}){
-  const r=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(4400)});
+  const r=await fetch(url,{...options,redirect:'error',timeoutMs:4400});
   if(!r.ok)throw Error('Career board HTTP '+r.status);
   return r;
 }
@@ -1357,15 +1455,20 @@ async function fromWorkday(site,register){
   const home=new URL(site[3]);const root=home.origin+'/wday/cxs/'+home.hostname.split('.')[0]+home.pathname;
   const load=async(searchText,appliedFacets={},offset=0)=>(await boardRequest(root+'/jobs',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({appliedFacets,limit:20,offset,searchText})})).json();
   let list=await load('');
+  if(!Array.isArray(list.jobPostings))throw Error('Invalid Workday listing schema');
   const facets=(list.facets||[]).flatMap(f=>[f,...(f.values||[])]);
   const country=facets.find(f=>f.facetParameter==='locationCountry');
   const uk=country?.values?.find(v=>/United Kingdom/i.test(v.descriptor));
-  if(list.total>20)list=uk?await load('',{locationCountry:[uk.id]}):await load('United Kingdom');
+  let filtered=false;
+  if(list.total>20){
+    const local=await (uk?load('',{locationCountry:[uk.id]}):load('United Kingdom')).catch(()=>null);
+    if(Array.isArray(local?.jobPostings)&&local.jobPostings.length){list=local;filtered=true;}
+  }
   const rows=list.jobPostings||[];
   if(list.total>20){
     const pages=Math.ceil(list.total/20), offsets=rotatingPages(pages,workerMode?12:2);
     for(const n of offsets){
-      try{rows.push(...((await load(uk?'':'United Kingdom',uk?{locationCountry:[uk.id]}:{},n*20)).jobPostings||[]))}
+      try{rows.push(...((await load(filtered&&!uk?'United Kingdom':'',filtered&&uk?{locationCountry:[uk.id]}:{},n*20)).jobPostings||[]))}
       catch{break} // additional pages failing must not invalidate the first successful page
     }
   }
@@ -1424,6 +1527,7 @@ async function fromOracle(site,register){
     const request='findReqs;siteNumber='+code+',facetsList=LOCATIONS;CATEGORIES'+geographic+(k?',keyword='+k:'')+',limit=50,offset='+offset+',sortBy=POSTING_DATES_DESC';
     const data=await read('recruitingCEJobRequisitions',request,'&expand=requisitionList');
     const result=data.items?.[0]||{};
+    if(!Array.isArray(result.requisitionList))throw Error('Invalid Oracle listing schema');
     return {rows:result.requisitionList,total:Number(result.TotalJobsCount||result.TotalCount||result.totalCount||0)};
   };
   const pages=await Promise.allSettled([search(''),search(term)]);
@@ -1450,7 +1554,7 @@ async function fromOracle(site,register){
     const description=d.ExternalDescriptionStr||d.ExternalDescription;
     let post={},fallback={};
     if(!description){
-      const r=await fetch(url,{signal:AbortSignal.timeout(4600)});
+      const r=await fetch(url,{timeoutMs:4600});
       if(!r.ok||new URL(r.url).origin!==home.origin||!new URL(r.url).pathname.match(new RegExp('/job/'+x.Id+'/?$')))throw Error('Official advert unavailable');
       const html=await r.text();post=jobSchema(html);fallback=oracleHtmlFields(html,x.Id);
       if(!post.description&&!fallback.description)throw Error('No current Oracle advert');
@@ -1509,7 +1613,7 @@ async function fromPortal(site,register){
   const priority=x=>Number(portalIT.test(x.title+' '+x.url))+Number(portalUK(x.title+' '+x.url.replace(/-/g,' ')));
   const picks=[...ads.values()].sort((a,b)=>priority(b)-priority(a)||portalOrder(a,b));
   return portalDetails(rotatingDetails(picks,workerMode?40:employer==='BT Group'?10:6),async row=>{
-    const r=await fetch(row.url+(platform==='iCIMS'?'?in_iframe=1':''),{signal:AbortSignal.timeout(5100)});
+    const r=await fetch(row.url+(platform==='iCIMS'?'?in_iframe=1':''),{timeoutMs:5100});
     if(!r.ok||new URL(r.url).origin!==url.origin||!paths.test(r.url))throw Error('Advert unavailable');
     const html=await r.text(),job=jobSchema(html),text=clean(html);
     if(!job.title&&!/<h1\b/i.test(html))return null;
@@ -1535,7 +1639,7 @@ async function publicPortals(register){
   work.length=0;
   const a=rotate(priority),b=rotate(others);
   while(a.length||b.length){if(a.length)work.push(a.shift());if(a.length)work.push(a.shift());if(b.length)work.push(b.shift())}
-  const started=Date.now(),budget=workerMode?120000:17000,active=new Map(),limits={'Workday':3,'Oracle Cloud HCM':3,'iCIMS':3};
+  const started=Date.now(),budget=workerMode?240000:17000,active=new Map(),limits={'Workday':3,'Oracle Cloud HCM':3,'iCIMS':3};
   async function worker(){
     while(work.length&&Date.now()-started<budget){
       const pos=work.findIndex(s=>(active.get(s[0])||0)<(limits[s[0]]||4));
@@ -1550,7 +1654,7 @@ async function publicPortals(register){
       }catch(e){out.push({source,jobs:[],error:e.message.slice(0,80)})}finally{active.set(platform,active.get(platform)-1)}
     }
   }
-  await Promise.all(Array.from({length:12},worker));
+  await Promise.all(Array.from({length:workerMode?5:12},worker));
   for(const site of work)out.push({source:{kind:site[0],employer:site[1],board:site[3],portal:true},jobs:[],error:'Not checked: collection time budget',skipped:true});
   return out;
 }
@@ -1563,7 +1667,8 @@ async function collect(){
     const sources=[...SOURCES,{kind:"public",employer:"Jobs Go Public"}];
     const leads=recentLeads().catch(()=>new Set());
     const pages=Promise.allSettled(reviewedPages.map(row=>reviewedJob(row,register.sponsors)));
-    const regular = Promise.all(sources.map(async (source) => {
+    const mapSources=(rows,fn)=>workerMode?boundedMap(rows,6,fn):Promise.all(rows.map(fn));
+    const regular = mapSources(sources,async (source) => {
       if(source.kind==='public'){
         const checked=[];
         try{return {source,jobs:[...checked,...await publicJobs(register.sponsors)]}}catch(error){return {source,jobs:checked,error:'Using reviewed listings only. '+error.message}}
@@ -1572,14 +1677,14 @@ async function collect(){
       const sponsor = source.agency||source.group?null:findSponsor(source, register.sponsors);
       try { return { source, jobs: await pullSource(source, sponsor), error: null }; }
       catch (error) { return { source, jobs: [], error: error.message || "Source unavailable" }; }
-    }));
+    });
     const discovery=await extra;
-    const added=await Promise.all(discovery.sources.map(async source=>{
+    const added=await mapSources(discovery.sources,async source=>{
       try{
         const jobs=await pullSource(source,source.group?null:findSponsor(source,register.sponsors));
         return {source,jobs:jobs.filter(j=>j&&directLink(j.applyUrl,source)&&!/on behalf of (our|a) client|our client is (hiring|seeking|looking)/i.test(j.description))};
       }catch{return {source,jobs:[],error:'Employer feed unavailable'}}
-    }));
+    });
     const outcomes=await regular;
     sources.push(...discovery.sources);outcomes.push(...added);
     const extended=await portalResults;
@@ -1601,7 +1706,7 @@ async function collect(){
       additions.push(...o.jobs);
     }
     const jobs=mergeDirect(trust.jobs.filter(recent).concat(outcomes.filter(o=>!o.source.initial).flatMap(o=>o.jobs)),additions);
-    const unique = [...new Map(jobs.map((job) => [job.platform==='Oracle Taleo'?job.applyUrl:job.applyUrl.split(/[?#]/)[0].replace(/\/$/,''), job])).values()]
+    const unique = [...new Map(jobs.map((job) => [vacancyKey(job), job])).values()]
       .sort((a, b) => (b.publishedAt || b.updatedAt || "").localeCompare(a.publishedAt || a.updatedAt || ""));
     const issues = outcomes.filter((item) => item.error).map((item) => ({
       source: item.source.employer,
@@ -1612,7 +1717,7 @@ async function collect(){
       sampledSources:[...new Set(outcomes.filter(o=>o.source.portal||['smart','public'].includes(o.source.kind)||o.source.initial).map(o=>o.source.employer))],
       jobLimit:workerMode?null:3000,truncated:!workerMode&&unique.length>3000,
       discovery:{checked:discovery.checked,pages:discovery.pages,boards:added.length},
-      registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,workerMode?unique.length:3000),
+      registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>workerMode?juniorScore(b)-juniorScore(a):Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,workerMode?unique.length:3000),
       feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]).concat([...new Set(checkedPages.map(j=>j.employer))].map(name=>[name,'reviewed',checkedPages.filter(j=>j.employer===name).length,null])),
       checkedAt: new Date().toISOString(),
       registerSource: REGISTER_PAGE,
@@ -1634,9 +1739,17 @@ async function readSnapshot(){
   if(!file)throw Error('Set SPONSORPATH_SNAPSHOT_FILE to a verified worker snapshot');
   return validateSnapshot(JSON.parse(await fs.readFile(file,'utf8')));
 }
+function coverageReport(data){
+  const feeds=(data.feeds||[]).map(([employer,platform,jobs,error])=>({employer,platform,jobs,error:error||null}));
+  const roles={};const dates=[];
+  for(const j of data.jobs||[]){roles[j.level]=(roles[j.level]||0)+1;const stamp=Date.parse(j.publishedAt);if(Number.isFinite(stamp))dates.push(stamp);}
+  return {checkedAt:data.checkedAt,registerAvailable:data.registerAvailable,sourceCount:data.sourceCount,healthySourceCount:data.healthySourceCount,jobs:data.jobs.length,employers:new Set(data.jobs.map(j=>j.employer)).size,targetIT:data.jobs.filter(j=>targetIT.test(j.title)).length,levels:roles,postedLast24h:dates.filter(d=>Date.parse(data.checkedAt)-d>=0&&Date.parse(data.checkedAt)-d<=86400000).length,portalHealth:data.portalHealth,discovery:data.discovery,feeds};
+}
 async function runWorker(file){
-  const result=validateSnapshot(await collect());
+  const result=await collect();
   const snapshot={...result,snapshot:'worker'};
+  if(workerMode)await atomicJson(path.join(process.env.SPONSORPATH_STATE_DIR||'state','shadow-report.json'),coverageReport(snapshot));
+  validateSnapshot(snapshot);
   await atomicJson(file,snapshot);
   return snapshot;
 }
@@ -1664,7 +1777,7 @@ module.exports=async function handler(req,res){
     return res.status(503).json({error:'No recent vacancy snapshot available. Try again later.',jobs:[]});
   }
 };
-module.exports.worker={runWorker,validateSnapshot,rotatingPages,rotatingDetails,postingWindow,sponsorshipEvidence,level,portalUK,portalDetails};
+module.exports.worker={runWorker,validateSnapshot,rotatingPages,rotatingDetails,postingWindow,sponsorshipEvidence,level,portalUK,portalDetails,juniorScore,amazonPath,coverageReport,boundedMap,vacancyKey};
 if(require.main===module){
   if(!workerMode){console.error('Set SPONSORPATH_WORKER=1');process.exitCode=1;}
   else runWorker(process.argv[2]||'state/feed.json').then(x=>console.log('Collected',x.jobs.length,'vacancies')).catch(e=>{console.error(e.message);process.exitCode=1;});
