@@ -15,7 +15,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 2
     steps:
       - name: Restore previous private database
         env:
@@ -24,13 +24,18 @@ jobs:
           set -euo pipefail
           prev=$(gh run list -R "$GITHUB_REPOSITORY" --workflow collect.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           if [ -n "$prev" ]; then
-            gh run download "$prev" -R "$GITHUB_REPOSITORY" --name sponsorpath-history --dir previous
-            cp previous/jobs.sqlite jobs.sqlite
+            available=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$prev/artifacts" --jq '[.artifacts[] | select(.name=="sponsorpath-history" and .expired==false)] | length')
+            if [ "$available" -gt 0 ]; then
+              gh run download "$prev" -R "$GITHUB_REPOSITORY" --name sponsorpath-history --dir previous
+              cp previous/jobs.sqlite jobs.sqlite
+            else
+              echo '::warning::Previous history expired. Recording a new baseline.'
+            fi
           fi
       - name: Refresh production feeds and reconcile vacancies
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --retry 2 --retry-delay 8 --max-time 75 https://sponsorpath-uk.vercel.app/api/jobs -o feed.json
+          curl --fail --silent --show-error --max-time 45 https://sponsorpath-uk.vercel.app/api/jobs -o feed.json
           python3 - <<'PY'
           import datetime as dt, os, sqlite3, json, urllib.parse, collections
           from zoneinfo import ZoneInfo
@@ -51,7 +56,7 @@ jobs:
           last=db.execute('SELECT max(at) FROM checks').fetchone()[0]
           if last and stamp<last: raise ValueError('Out of order snapshot')
           bad={i['source'] for i in f['issues']}
-          counts=collections.Counter(); seen=set(); evidence=collections.Counter()
+          first_seen=collections.Counter(); counts=collections.Counter(); seen=set(); evidence=collections.Counter()
           def expired(j):
               return bool((j.get('closing') and j['closing']<=uk) or (j.get('reviewUntil') and dt.datetime.fromisoformat(j['reviewUntil'].replace('Z','+00:00'))<=now))
           discovery=collections.Counter()
@@ -65,10 +70,13 @@ jobs:
                   assert not (j.get('groupBoard') and j.get('sponsorEntity'))
                   discovery[j['employer']]+=1
               key=p.hostname+p.path.rstrip('/')
+              if j['platform']=='Oracle Taleo': key+='?job='+urllib.parse.parse_qs(p.query).get('job',[''])[0]
               if key in seen or expired(j): continue
               seen.add(key); evidence['silent' if j['evidence']=='licensed-silent' else j['evidence']]+=1
               payload=json.dumps(j,sort_keys=True,ensure_ascii=False)
-              if key not in old: counts['first seen']+=1
+              if key not in old:
+                  counts['first seen']+=1
+                  first_seen[j['employer']]+=1
               elif old[key][2]!='active': counts['returned']+=1
               elif old[key][3]!=payload: counts['changed']+=1
               db.execute('''INSERT INTO jobs VALUES(?,?,?,?,?,0,'active',?) ON CONFLICT(url) DO UPDATE SET employer=excluded.employer,title=excluded.title,last_seen=excluded.last_seen,misses=0,state='active',payload=excluded.payload''',(key,j['employer'],j['title'],stamp,stamp,payload))
@@ -101,10 +109,24 @@ jobs:
               print('\nDiscovery checked',f.get('discovery',{}).get('checked',0),'register candidates. Validated',sum(discovery.values()),'direct application URLs from',len(discovery),'employer boards.',file=s)
               print('\nSources requiring review', ', '.join(sorted(bad)) or 'None',file=s)
               print('\nMissing from a sample does not prove closure. Reviewed adverts keep their original review dates.',file=s)
+              watch=f.get('watchlist',[])
+              if watch:
+                  print('\n## UK employer monitor\n',file=s)
+                  print('Employer | Live | First seen | Early career | Register matches | Result',file=s)
+                  print('---|---:|---:|---:|---:|---',file=s)
+                  for r in watch:
+                      name=r['name']
+                      group=[j for j in f['jobs'] if j['employer']==name and not expired(j)]
+                      early=sum(str(j.get('level','')).startswith(('Entry route','Minimum 0–2')) for j in group)
+                      matches=sum(bool(j.get('sponsorEntity')) and not j.get('groupBoard') and f['registerAvailable'] for j in group)
+                      status='Check failed' if r['problem'] else 'Not checked' if not r['attempted'] else 'Results' if group else 'No eligible listings'
+                      if r['sector']=='Healthcare': status+=' (Trac adverts)'
+                      print(name,len(group),first_seen[name] if last else 'Baseline',early,matches,status,sep=' | ',file=s)
+                  print('\nFirst seen means newly observed in this database. Counts include eligible undated jobs. A register match does not guarantee sponsorship.',file=s)
           PY
       - uses: actions/upload-artifact@v6
         with:
           name: sponsorpath-history
           path: jobs.sqlite
-          retention-days: 7
+          retention-days: 2
           if-no-files-found: error
