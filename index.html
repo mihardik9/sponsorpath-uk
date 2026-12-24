@@ -254,7 +254,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       }
       $('result-count').textContent=state.jobs.length?`${jobs.length} of ${state.jobs.length} posted in the last 2 months`:'No verified live roles from the checked sources';
       if(!jobs.length){list.innerHTML=`<div class="empty"><h3>${state.jobs.length?'No roles match these filters':'No live listings verified right now'}</h3><p>${state.jobs.length?'Only dated jobs from the last two months appear. Try fewer filters or a shorter title.':'The site does not add sample vacancies. Try refreshing later or check the original employer career pages below.'}</p></div>`;return;}
-      list.innerHTML=jobs.slice((page-1)*size,page*size).map(job=>{const m=job.cv;const date=job.publishedAt||job.updatedAt;return `<article class="job"><div class="badges"><span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge">${statusText[job.licence]}</span>${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span></div><h3>${escapeHtml(job.title)}</h3><p class="company">${escapeHtml(job.employer)} · ${escapeHtml(job.platform)}</p>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,job.reviewed&&job.platform==="Jobs Go Public"?10:16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):'Updated'} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):"Open in source feed"}</span>`}<button type="button" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Open original advert ↗</a></div></article>`;}).join('');}
+      list.innerHTML=jobs.slice((page-1)*size,page*size).map(job=>{const m=job.cv;const date=job.publishedAt||job.updatedAt;return `<article class="job"><div class="badges"><span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge">${statusText[job.licence]}</span>${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span></div><h3>${escapeHtml(job.title)}</h3><p class="company">${escapeHtml(job.employer)} · ${escapeHtml(job.platform)}</p>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,job.reviewed&&job.platform==="Jobs Go Public"?10:16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):'Updated'} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):"Open in source feed"}</span>`}<button type="button" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply directly ↗</a></div></article>`;}).join('');}
     async function loadJobs(){if(state.loading)return;state.loading=true;$('result-count').textContent='Checking original job sources…';$('last-checked').textContent='Checking sponsor register…';list.innerHTML='<div class="empty"><h3>Checking direct career feeds</h3><p>Only open roles from employer and trust boards will appear here.</p></div>';try{const response=await fetch('/api/jobs',{headers:{accept:'application/json'},signal:AbortSignal.timeout(55000)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Live verification is unavailable');state.jobs=Array.isArray(data.jobs)?data.jobs.filter(postingWindow()).map(j=>({...j,licence:j.agency||j.groupBoard||data.registerAvailable===false?'unknown':j.sponsorEntity?'matched':'missing',evidence:j.evidence==='licensed-silent'?'silent':j.evidence})):[];populate(data);const checked=data.checkedAt?new Date(data.checkedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'just now';const mode=({shared:'Saved results',refreshed:'Fresh results',fallback:'Refresh failed · Previous results',partial:'Partial results',uncached:'Live check'})[data.snapshot]||'Feeds checked';
       $('last-checked').textContent=mode+' · '+checked+' · Register '+(data.registerAvailable===false?'unavailable':'checked');$('source-status').textContent=`${data.healthySourceCount??0} of ${data.sourceCount??0} sources responding`;if(data.issues?.length){$('status-dot').classList.add('warn');$('source-status').title=data.issues.map(x=>`${x.source}: ${x.message}`).join(' · ');}else{$('status-dot').classList.remove('warn');}render();}catch(error){state.jobs=[];$('last-checked').textContent='Unable to verify sources';$('source-status').textContent='Live source check unavailable';$('status-dot').classList.add('warn');const reason=error.name==='TimeoutError'?'The live check took too long.':error.message;list.innerHTML=`<div class="error"><h3>No unverified jobs shown</h3><p>${escapeHtml(reason)} Refresh the page to try the original sources again.</p></div>`;$('result-count').textContent='0 verified listings';}finally{state.loading=false;}}
     $('search-form').addEventListener('submit',event=>{event.preventDefault();render();$('jobs').scrollIntoView({behavior:'smooth'});});
@@ -265,6 +265,79 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     $('cv-confirm').addEventListener('click',async()=>{const file=pendingFile;if(!file)return;$('cv-modal').classList.remove('open');$('cv-note').classList.add('visible');$('cv-note').textContent='Reading CV on this device…';try{let text='';const ext=file.name.toLowerCase().split('.').pop();if(ext==='txt')text=await file.text();else if(ext==='pdf'){if(!window.pdfjsLib)throw new Error('PDF reader did not load. Try a .txt or .docx CV.');pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';const bytes=await file.arrayBuffer();const pdf=await pdfjsLib.getDocument({data:bytes,isEvalSupported:false}).promise;const pages=[];for(let i=1;i<=Math.min(pdf.numPages,20);i++){const p=await pdf.getPage(i);const c=await p.getTextContent();pages.push(c.items.map(x=>x.str).join(' '));}text=pages.join(' ');}else if(ext==='docx'){if(!window.mammoth)throw new Error('Word reader did not load. Try a .txt or .pdf CV.');const result=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});text=result.value;}else throw new Error('Please select a PDF, DOCX, or TXT CV.');analyseExperience(text);}catch(error){$('cv-note').textContent=error.message;state.cv=null;$('remove-cv').hidden=true;render();}finally{$('cv-file').value='';pendingFile=null;}});
     $('reset-mobile').onclick=()=>$('clear-filters').click();
     loadJobs();
+  </script>
+  <style>
+    #account-bar {background:#f3f7fb;border-bottom:1px solid #ccd9e4}
+    #account-bar .shell {display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding-block:8px;font-size:14px}
+    #account-action {background:white;color:#163451;border:1px solid #527493;border-radius:5px;font:600 14px Arial;padding:10px 14px;cursor:pointer}
+    #account-action:focus-visible {outline:3px solid #ffbf47}
+  </style>
+  <div id="account-bar" hidden><div class="shell">
+    <span id="account-info" role="status"></span>
+    <button type="button" id="account-action">Continue with Google</button>
+  </div></div>
+  <script type="module">
+    // Configure only the Supabase project URL and publishable key here.
+    // Google credentials belong in Supabase Auth. Allow the production /?signin=google redirect.
+    const projectUrl = '';
+    const publishableKey = '';
+    const bar = document.getElementById('account-bar');
+    const info = document.getElementById('account-info');
+    const action = document.getElementById('account-action');
+    const here = new URL(location.href);
+    const returning = here.searchParams.get('signin') === 'google';
+    const returnKey = 'sponsorpath-login-return';
+    const code = here.searchParams.get('code');
+    if (returning) {
+      let previous = '/';
+      try {
+        const target = new URL(sessionStorage.getItem(returnKey) || '/', location.origin);
+        if (target.origin === location.origin) previous = target.href;
+        sessionStorage.removeItem(returnKey);
+      } catch {}
+      history.replaceState(null, '', previous);
+    }
+    async function setupAccount() {
+      const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+      const { auth } = createClient(projectUrl, publishableKey, {
+        auth: { flowType: 'pkce', detectSessionInUrl: false }
+      });
+      let signedIn = false;
+      function display(session) {
+        signedIn = Boolean(session?.user);
+        info.textContent = signedIn ? 'Signed in as ' + (session.user.email || 'Google user') : 'Sign-in is optional. Apply directly as a guest.';
+        action.textContent = signedIn ? 'Sign out' : 'Continue with Google';
+      }
+      let failed = false;
+      if (returning) {
+        try { failed = !code || Boolean((await auth.exchangeCodeForSession(code)).error); }
+        catch { failed = true; }
+      }
+      auth.onAuthStateChange((event, session) => {
+        display(session);
+        if (failed && event === 'INITIAL_SESSION') info.textContent = 'Google sign-in was not completed. You can still apply directly.';
+      });
+      action.onclick = async () => {
+        action.disabled = true;
+        try {
+          if (signedIn) {
+            const { error } = await auth.signOut({ scope: 'local' });
+            if (error) throw error;
+          } else {
+            sessionStorage.setItem(returnKey, location.href);
+            const { error } = await auth.signInWithOAuth({
+              provider: 'google', options: { redirectTo: location.origin + '/?signin=google' }
+            });
+            if (error) throw error;
+          }
+        } catch {
+          info.textContent = signedIn ? 'Sign-out failed. Please retry.' : 'Sign-in unavailable. You can still apply directly.';
+        } finally { action.disabled = false; }
+      };
+      document.querySelector('header.top').after(bar);
+      bar.hidden = false;
+    }
+    if (projectUrl && publishableKey) setupAccount().catch(() => { bar.hidden = true; });
   </script>
 </body>
 </html>
