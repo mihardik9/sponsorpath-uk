@@ -891,7 +891,7 @@ function postingWindow(now=Date.now()){
  if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
-const cacheKey='sponsorpath-uk50-v2';
+const cacheKey='sponsorpath-uk50-v3';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -1162,7 +1162,16 @@ async function directUK(site,register){
   const json=async url=>{try{return JSON.parse(await search(url))}catch{return null}};
   if(employer==='Deloitte'){
     const pages=await Promise.all([search(home),search(home+'SearchJobs/?jobRecordsPerPage=20&jobOffset='+(1+slot%26)*20),search(home+'SearchJobs/?jobRecordsPerPage=20&search='+encodeURIComponent(query))]);
-    for(const html of pages)for(const a of html.matchAll(/href=["']([^"']*\/UKCareers\/JobDetail\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/ig))put(a[1],clean(a[2]));
+    for(const html of pages){
+      const links=[...html.matchAll(/href=["']([^"']*\/UKCareers\/JobDetail\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/ig)];
+      for(const [i,a] of links.entries()){
+        const text=clean(html.slice(a.index,links[i+1]?.index||html.length).slice(0,4300));
+        const posted=parseDeadline(text.match(/Posted\s*:\s*(\d{1,2}[ -][a-z]+[ -]20\d\d)/i)?.[1])?.slice(0,10);
+        const label=clean(a[2]),place=text.split('|')[0].split(label).pop().trim();
+        if(posted&&!postingWindow()({publishedAt:posted}))continue;
+        put(a[1],label,place&&place.length<170?place:null,posted);
+      }
+    }
   }else if(employer==='Barclays'){
     const pages=await Promise.all([search(home),search(origin+'/search-jobs?acm=ALL&alrpm=2635167&ascf='),search(origin+'/search-jobs/'+encodeURIComponent(encodeURIComponent(query))+'/13015/1')]);
     for(const html of pages)for(const a of html.matchAll(/href=["']([^"']*\/job\/([^/"']+)\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/ig)){
@@ -1190,15 +1199,13 @@ async function directUK(site,register){
     const html=await response.text(),text=clean(html),post=jobSchema(html);
     if(/no longer (?:accepting applications|available)|vacancy has closed|job has expired|position has been filled/i.test(text))return null;
     if(employer==='Deloitte'){
-      const m=text.match(/Location\s*:\s*(.{2,180}?)\s+Business Line\s*:/i);
-      if(!m||!/job description/i.test(text)||!(/\bapply\b/i.test(text)&&/Login\?jobId=\d+|apply now/i.test(html)))return null;
-      if(!/belfast|london|bristol|edinburgh|glasgow|leeds|birmingham|manchester|cardiff|newcastle|reading|cambridge|nottingham|aberdeen|milton keynes|united kingdom|ipswich|liverpool|sheffield|southampton|nationwide/i.test(m[1]))return null;
-      row.location=m[1]+', UK';
-      row.posted=parseDeadline(text.match(/Date published\s*:\s*(\d{1,2}-[a-z]+-20\d\d)/i)?.[1])?.slice(0,10);
-      row.description=text.split(/Job description/i).pop().split(/Share this job|Back to jobs/i)[0];
-      row.title=clean(row.title).split(/share this/i)[0].trim();
-      if(!post.datePosted&&row.posted)post.datePosted=row.posted;
-      if(!post.jobLocation?.length&&!post.jobLocation?.address)delete post.jobLocation;
+      const loc=text.match(/Location\s*:\s*(.{2,180}?)\s+Business Line\s*:/i)?.[1]||row.location;
+      const id=row.url.split('/').filter(Boolean).pop();
+      if(!loc||!text.toLowerCase().includes('job description')||!html.includes(id)||!/\bapply\b/i.test(text))return null;
+      if(!/belfast|london|bristol|edinburgh|glasgow|leeds|birmingham|manchester|cardiff|newcastle|reading|cambridge|nottingham|aberdeen|milton keynes|united kingdom|ipswich|liverpool|sheffield|southampton|nationwide/i.test(loc))return null;
+      const published=parseDeadline(text.match(/Date published\s*:\s*(\d{1,2}[ -][a-z]+[ -]20\d\d)/i)?.[1])?.slice(0,10)||row.posted;
+      const description=text.split(/Job description/i)[1]?.split(/Share this job|Back to jobs/i)[0];
+      return portalJob(site,register,row.url,{datePosted:published||post.datePosted,validThrough:post.validThrough},{title:row.title,location:loc+', UK',description});
     }
     if(employer==='Microsoft'&&!post.description){
       const detail=await json(origin+'/api/pcsx/position_details?domain=microsoft.com&position_id='+row.url.split('/').pop());
@@ -1294,7 +1301,7 @@ async function fromWorkday(site,register){
   const rows=list.jobPostings||[];
   if(uk&&list.total>20){const page=1+Math.floor(Date.now()/windowMs)%Math.ceil((list.total-20)/20);try{rows.push(...(await load('',{locationCountry:[uk.id]},page*20)).jobPostings)}catch{}}
   if(site[1]==='Santander'){
-    const local=await Promise.allSettled(['Milton Keynes','Santander UK','London'].map(q=>load(q)));
+    const local=await Promise.allSettled(['Milton Keynes','Santander UK','London','Redhill'].map(q=>load(q)));
     const ids=new Set(rows.map(x=>x.externalPath));
     for(const p of local)for(const x of p.value?.jobPostings||[])if(!ids.has(x.externalPath)){rows.push(x);ids.add(x.externalPath)}
   }
@@ -1306,7 +1313,7 @@ async function fromWorkday(site,register){
     const location=[d.location,...(d.additionalLocations||[]),row.locationsText].filter(Boolean).find(portalUK)||d.location;
     const countryName=d.country?.descriptor||d.country?.name;
     if(countryName&&!/United Kingdom|Great Britain|^GBR?$/i.test(countryName)&&!d.additionalLocations?.some(portalUK))return null;
-    const loc=countryName&&/United Kingdom/i.test(countryName)?location+', UK':location;
+    const loc=(countryName&&/United Kingdom/i.test(countryName)||site[1]==='Santander'&&/milton keynes|redhill|united kingdom/i.test(location))?location+', UK':location;
     const url=home.href+row.externalPath;
     return portalJob(site,register,url,{}, {title:d.title,location:loc,description:d.jobDescription,posted:d.startDate,end:d.endDate,type:d.timeType});
   });
