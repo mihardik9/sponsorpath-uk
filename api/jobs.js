@@ -947,7 +947,7 @@ if(workerMode)for(const [board,employer] of [
 let inflight;
 // Worker-only request pool; timeout starts when a request actually gets a slot.
 const networkQueue=[],hostActive=new Map(),hostPaused=new Map();
-let networkActive=0;
+let networkActive=0,workerDeadline=Infinity;
 function drainNetwork(){
   while(networkActive<8){
     const index=networkQueue.findIndex(x=>(hostActive.get(x.host)||0)<2);
@@ -966,9 +966,10 @@ async function fetch(url,options={}){
   const host=new URL(url).hostname;
   return new Promise((resolve,reject)=>{
     networkQueue.push({host,resolve,reject,run:async()=>{
+      if(Date.now()>=workerDeadline)throw Error('Not checked: worker deadline');
       if((hostPaused.get(host)||0)>Date.now())throw Error('Source deferred: Retry-After');
       const response=await native();
-      if(response.status===429||response.status===503){
+      if(response.status===429||(response.status===503&&response.headers.has('retry-after'))){
         const raw=response.headers.get('retry-after');
         const delay=raw?(Number.isFinite(Number(raw))?Number(raw)*1000:Date.parse(raw)-Date.now()):60000;
         hostPaused.set(host,Date.now()+Math.max(1000,Math.min(3600000,delay||60000)));
@@ -1265,6 +1266,18 @@ function amazonPath(row){
   if(!/^\d+$/.test(id)||!new RegExp('^/en/jobs/'+id+'/[a-z0-9-]+/?$','i').test(p))return null;
   return 'https://www.amazon.jobs'+p;
 }
+function amazonDetailUrl(value,id){
+  try{
+    const u=new URL(value);
+    if(u.protocol!=='https:'||u.username||u.password||u.port||!/^\d+$/.test(String(id)))return false;
+    return (u.hostname==='www.amazon.jobs'&&new RegExp('^/en/jobs/'+id+'/[a-z0-9-]+/?$','i').test(u.pathname))||
+      (u.hostname==='atoz.amazon'&&new RegExp('^/en-(?:gb|us)/jobs/job/'+id+'/?$','i').test(u.pathname));
+  }catch{return false;}
+}
+function amazonPosted(value){
+  const stamp=Date.parse(value);
+  return typeof value==='string'&&/^(?:[A-Z][a-z]+ \d{1,2}, 20\d\d|20\d\d-\d\d-\d\d)$/.test(value)&&Number.isFinite(stamp)?new Date(stamp).toISOString().slice(0,10):null;
+}
 async function amazonPublic(site,register){
   const root='https://www.amazon.jobs/en/search.json';
   const queries=['data analyst','data engineer','business analyst','devops','machine learning','data scientist','graduate software'];
@@ -1281,10 +1294,13 @@ async function amazonPublic(site,register){
   for(const row of pages.flatMap(x=>x||[])){const url=amazonPath(row);if(url&&portalIT.test(row.title||''))rows.set(url,{...row,url});}
   return portalDetails(rotatingDetails([...rows.values()].sort(portalOrder),40),async row=>{
     const r=await fetch(row.url,{timeoutMs:12000});
-    if(!r.ok||new URL(r.url).origin!=='https://www.amazon.jobs'||!new URL(r.url).pathname.startsWith('/en/jobs/'+row.id_icims+'/'))throw Error('Amazon advert unavailable');
+    if(!r.ok||!amazonDetailUrl(r.url,row.id_icims))throw Error('Amazon advert unavailable');
     const html=await r.text(),post=jobSchema(html);
-    if(!post.description)return null;
-    return portalJob([site[0],site[1],site[2],'https://www.amazon.jobs/en/search'],register,row.url,post,{title:row.title,location:(row.city||row.location||'')+', UK',posted:parseDeadline(row.posted_date)?.slice(0,10)});
+    if(/no longer accepting applications|position has been filled|job has expired/i.test(clean(html)))return null;
+    // AtoZ is a client-rendered page: the live official search record contains the full advert.
+    const description=[row.description,row.basic_qualifications,row.preferred_qualifications].filter(Boolean).join(' ');
+    if(!post.description&&!description)return null;
+    return portalJob([site[0],site[1],site[2],'https://www.amazon.jobs/en/search'],register,row.url,post,{title:row.title,description,location:(row.city||row.location||'')+', UK',posted:amazonPosted(row.posted_date),entity:row.company_name,type:row.job_schedule_type});
   });
 }
 async function directUK(site,register){
@@ -1660,6 +1676,7 @@ async function publicPortals(register){
 }
 
 async function collect(){
+    if(workerMode)workerDeadline=Date.now()+300000;
     const register = await getRegister().catch(()=>({sponsors:new Map(),unavailable:true}));
     const portalResults=publicPortals(register.sponsors).catch(()=>enterpriseBoards.map(site=>({source:{kind:site[0],employer:site[1],board:site[3],portal:true},jobs:[],error:'Portal scheduler failed',skipped:true})));
     const nhs=trusts(register.sponsors).catch(e=>({jobs:[],stats:{errors:[e.message]}}));
@@ -1777,7 +1794,7 @@ module.exports=async function handler(req,res){
     return res.status(503).json({error:'No recent vacancy snapshot available. Try again later.',jobs:[]});
   }
 };
-module.exports.worker={runWorker,validateSnapshot,rotatingPages,rotatingDetails,postingWindow,sponsorshipEvidence,level,portalUK,portalDetails,juniorScore,amazonPath,coverageReport,boundedMap,vacancyKey};
+module.exports.worker={runWorker,validateSnapshot,rotatingPages,rotatingDetails,postingWindow,sponsorshipEvidence,level,portalUK,portalDetails,juniorScore,amazonPath,coverageReport,boundedMap,vacancyKey,amazonDetailUrl,amazonPosted};
 if(require.main===module){
   if(!workerMode){console.error('Set SPONSORPATH_WORKER=1');process.exitCode=1;}
   else runWorker(process.argv[2]||'state/feed.json').then(x=>console.log('Collected',x.jobs.length,'vacancies')).catch(e=>{console.error(e.message);process.exitCode=1;});
