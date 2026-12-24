@@ -1,0 +1,85 @@
+name: SponsorPath shadow validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - 'tests/**'
+      - '.github/workflows/shadow.yml'
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Run isolated live crawl (uses Actions minutes)
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 */6 * * *'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: sponsorpath-shadow-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  regression:
+    if: github.event_name != 'schedule' || vars.SPONSORPATH_SHADOW_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check api/jobs.js && node --test tests/foundation.test.js
+  shadow:
+    needs: regression
+    if: (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.SPONSORPATH_SHADOW_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Restore previous isolated worker state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p state
+          previous=$(gh run list --workflow shadow.yml --branch "$BRANCH" --status success --limit 20 --json databaseId --jq '.[].databaseId')
+          for id in $previous; do
+            if gh run download "$id" --name sponsorpath-shadow-state --dir state; then break; fi
+          done
+      - name: Run isolated crawler; no production calls or deploy
+        env:
+          SPONSORPATH_WORKER: '1'
+          SPONSORPATH_STATE_DIR: state
+        run: |
+          set -euo pipefail
+          rm -f state/shadow-report.json
+          timeout 350 node api/jobs.js state/feed.json
+      - name: Summarise measured coverage
+        if: always()
+        run: |
+          if [ -f state/shadow-report.json ]; then
+            node -e 'const r=require("./state/shadow-report.json"); const {feeds,...summary}=r; console.log("## Measured shadow coverage\n\n```json\n"+JSON.stringify(summary,null,2)+"\n```"); console.log("\nFailed: "+feeds.filter(f=>f.error).map(f=>f.employer+": "+f.error).join("; "));' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No complete shadow report; crawl did not finish.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload private diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sponsorpath-shadow-report
+          path: state/shadow-report.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Persist validated independent snapshot and observations
+        uses: actions/upload-artifact@v4
+        with:
+          name: sponsorpath-shadow-state
+          path: state/*.json
+          if-no-files-found: error
+          retention-days: 7
