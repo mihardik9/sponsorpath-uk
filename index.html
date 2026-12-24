@@ -78,10 +78,10 @@ details{margin:12px 0}summary{cursor:pointer;color:#165b98}.job{border-top:4px s
     <details class="shell" style="margin-bottom:24px"><summary style="color:var(--blue);cursor:pointer">Search other UK job boards</summary><p>These external searches are separate from our results. Check employer, closing date and visa wording on each advert.</p><div class="small-links" id="external"></div></details>
     <section class="shell" id="how" style="padding:0 0 36px">
       <h2 style="font-size:22px;margin:0 0 9px">How listings are checked</h2>
-      <p style="margin:0;color:#41484b;max-width:850px">We collect published jobs from employer career feeds, HealthJobsUK and Jobs Go Public, check configured employer names against the GOV.UK Skilled Worker register where available, and link straight to the original application page. Dark blue indicates a Skilled Worker register match. Red means no match was found under the employer names checked. Neither determines sponsorship for this role. Dated jobs older than two months are excluded. You can include undated roles with a future deadline or roles updated by the employer, first seen on an established feed, or manually reviewed and rechecked within seven days. A deadline does not establish when a job was posted. A shorter date filter requires a posting or activity date. Source checks are scheduled every 30 minutes. Some listings are manually reviewed. Check the original advert for early closure. Tech domain uses the employer’s main industry. Agency listings are grouped separately. Experience, work mode and pay filters use detected wording. Missing information is excluded when these filters are set. Salary uses the lower advertised annual amount.</p>
+      <p style="margin:0;color:#41484b;max-width:850px">We collect published jobs from employer career feeds, HealthJobsUK and Jobs Go Public, check configured employer names against the GOV.UK Skilled Worker register where available, and link straight to the original application page. Dark blue indicates a Skilled Worker register match. Red means no match was found under the employer names checked. Neither determines sponsorship for this role. Dated jobs older than two months are excluded. You can include undated roles with a future deadline or roles updated by the employer, first seen on an established feed, or manually reviewed and rechecked within seven days. A deadline does not establish when a job was posted. A shorter date filter requires a posting or activity date. Source checks are scheduled every 30 minutes. Large boards are sampled across searches, with IT and early-career roles prioritised. Some listings are manually reviewed. Check the original advert for early closure. Tech domain uses the employer’s main industry. Agency listings are grouped separately. Experience, work mode and pay filters use detected wording. Missing information is excluded when these filters are set. Salary uses the lower advertised annual amount.</p>
     </section>
   </main>
-  <footer class="foot"><div class="shell" id="sources"><details><summary>Employer coverage</summary><p id="discovery-info"></p><p class="last-checked" id="last-checked"></p><div id="coverage"></div></details>
+  <footer class="foot"><div class="shell" id="sources"><details><summary>Employer coverage</summary><h3>Source platforms</h3><p>Counts cover all roles, including eligible undated jobs. Searches cover selected employers. Some boards restrict access or have no matching jobs.</p><ul id="platform-counts"></ul><p id="discovery-info"></p><p class="last-checked" id="last-checked"></p><div id="coverage"></div></details>
     <div class="statusline"><span class="dot" id="status-dot"></span><span id="source-status">Live source checks in progress</span></div>
     <div class="small-links"><a href="https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers" target="_blank" rel="noopener">Official sponsor register</a><a href="https://job-boards.greenhouse.io/intercom" target="_blank" rel="noopener">Intercom careers</a><a href="https://jobs.ashbyhq.com/ramp" target="_blank" rel="noopener">Ramp careers</a></div>
     <p style="margin-top:12px">Independent job search tool. Not affiliated with GOV.UK, UKVI or the listed employers. No fee to browse or apply.</p>
@@ -246,9 +246,21 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     function populate(data){
       for(const opt of $('domain').options)if(opt.value)opt.hidden=!state.jobs.some(j=>domainKey(j)===opt.value);
       $('platform').length=1;
-      for(const name of new Set(state.jobs.map(j=>j.platform).filter(Boolean)))$('platform').add(new Option(name,name));
+      const sources=new Set([...state.jobs.map(j=>j.platform).filter(Boolean),...Object.keys(data.portalHealth||{}),'Lever','Jobs Go Public']);
+      const report=$('platform-counts');report.replaceChildren();
+      for(const name of [...sources].sort()){
+        const rows=state.jobs.filter(j=>j.platform===name), n=rows.length;
+        $('platform').add(new Option(name+' · '+n,name));
+        const stat=data.portalHealth?.[name],line=document.createElement('li');
+        const link=document.createElement('a');link.href='/?role=all&undated=include&platform='+encodeURIComponent(name);link.textContent=name+' · '+n+' jobs';
+        line.append(link,' · '+new Set(rows.map(j=>j.employer)).size+' employers');
+        if(stat)line.append(' · '+stat.readable+' of '+stat.configured+' board searches returned a readable response');
+        report.append(line);
+      }
+      const target=params.get('platform');
+      if(sources.has(target)){$('platform').value=target;$('advanced').hidden=false;$('more').setAttribute('aria-expanded','true')}
       const total=state.jobs.filter(j=>j.platform==='Jobs Go Public').length;
-      if(!total)$('platform').add(new Option('Jobs Go Public','Jobs Go Public'));
+
 
 
       $('public-note').textContent=!total?'No Jobs Go Public roles in this window.':data.issues?.some(x=>x.source==='Jobs Go Public')?'Jobs Go Public · Reviewed listings only. Check the original advert for early closure.':'Jobs Go Public · Check closing dates on the original adverts.';
