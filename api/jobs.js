@@ -862,7 +862,7 @@ function postingWindow(now=Date.now()){
  if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
-const cacheKey='sponsorpath-jobs-portals-2';
+const cacheKey='sponsorpath-uk50-v1';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -1034,7 +1034,153 @@ async function markRecentActivity(outcomes){
   }catch{console.warn('First-seen history unavailable')}
 }
 // Public, employer-specific career sites. Never accept an arbitrary host from a request.
+// UK IT hiring watchlist, selected by sector. Coverage is measured from each checked snapshot.
+const watchGroups={
+  "Banking & finance": [
+    "Lloyds Banking Group",
+    "JPMorgan Chase",
+    "HSBC",
+    "LSEG",
+    "Barclays",
+    "Starling Bank",
+    "Monzo",
+    "Wise",
+    "Legal & General",
+    "Santander",
+    "MUFG",
+    "Hargreaves Lansdown"
+  ],
+  "Technology": [
+    "Microsoft",
+    "OpenAI",
+    "MongoDB",
+    "Palantir",
+    "Twilio",
+    "Synthesia",
+    "AVEVA",
+    "Graphcore",
+    "Wayve",
+    "Quantexa"
+  ],
+  "Consulting & services": [
+    "Deloitte",
+    "EY",
+    "Capgemini",
+    "PA Consulting",
+    "Version 1",
+    "Experian",
+    "Endava",
+    "NEC"
+  ],
+  "Retail & digital commerce": [
+    "Amazon",
+    "ASOS",
+    "Frasers Group",
+    "Trainline",
+    "loveholidays",
+    "Procter & Gamble"
+  ],
+  "Healthcare": [
+    "Chesterfield Royal Hospital NHS Foundation Trust",
+    "Gloucestershire Health and Care NHS Foundation Trust",
+    "Liverpool University Hospitals NHS Foundation Trust",
+    "Cornwall Partnership NHS Foundation Trust",
+    "Cheshire and Wirral Partnership NHS Foundation Trust",
+    "Harrogate and District NHS Foundation Trust"
+  ],
+  "Telecom & engineering": [
+    "BT Group",
+    "AECOM",
+    "Saab",
+    "Assystem"
+  ],
+  "Sports & gaming": [
+    "Entain",
+    "Playtech",
+    "Fanatics Betting & Gaming",
+    "Sportradar"
+  ]
+};
+const watchNames=new Set(Object.values(watchGroups).flat());
+const focusBoards=[
+ ['Amazon Jobs','Amazon','retail','https://atoz.amazon/en-gb/jobs/search'],
+ ['Avature','Deloitte','consulting','https://apply.deloitte.co.uk/UKCareers/','Deloitte LLP'],
+ ['Barclays Careers','Barclays','finance','https://search.jobs.barclays/search-jobs/data%2520analyst/22545/1'],
+ ['Microsoft Careers','Microsoft','tech','https://apply.careers.microsoft.com/careers']
+];
+function checkWatchlist(outcomes,trust){
+  return Object.entries(watchGroups).flatMap(([sector,names])=>names.map(name=>{
+    const rows=outcomes.filter(o=>o.source.employer===name);
+    const trustBoard=sector==='Healthcare';
+    const attempted=trustBoard?reviewed.some(j=>j.employer===name):rows.length>0;
+    const problem=trustBoard?Boolean(trust.stats.errors?.length):rows.length>0&&rows.every(o=>o.error);
+    const boards=trustBoard?['HealthJobsUK advert checks']:[...new Set(rows.map(o=>o.source.kind))];
+    return {name,sector,boards,attempted,problem};
+  }));
+}
+
+async function directUK(site,register){
+  const [,employer,,home]=site,origin=new URL(home).origin;
+  const entries=new Map(),slot=Math.floor(Date.now()/windowMs);
+  const put=(path,title,loc,posted)=>{
+    if(!path||!title||!portalIT.test(title))return;
+    const u=new URL(path,home);if(u.origin!==origin||u.username||u.password)return;
+    if(!/^\/(?:en-gb\/jobs\/job\/\d+|UKCareers\/JobDetail\/[^/]+\/\d+|job\/[^/]+\/[^/]+\/\d+\/\d+|careers\/job\/\d+)\/?$/i.test(u.pathname))return;
+    entries.set(u.pathname,{url:u.origin+u.pathname,title:clean(title),location:loc,posted});
+  };
+  const query=['data analyst','software engineer','data engineer','devops'][slot%4];
+  const search=async url=>fetchText(url,5200).catch(()=>'');
+  const json=async url=>{try{return JSON.parse(await search(url))}catch{return null}};
+  if(employer==='Deloitte'){
+    const pages=await Promise.all([search(home),search(home+'SearchJobs/?jobRecordsPerPage=20&jobOffset='+(1+slot%26)*20),search(home+'SearchJobs/?jobRecordsPerPage=20&search='+encodeURIComponent(query))]);
+    for(const html of pages)for(const a of html.matchAll(/href=["']([^"']*\/UKCareers\/JobDetail\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/ig))put(a[1],clean(a[2]));
+  }else if(employer==='Barclays'){
+    const pages=await Promise.all([search(home),search(origin+'/search-jobs?acm=ALL&alrpm=2635167&ascf='),search(origin+'/search-jobs/'+encodeURIComponent(encodeURIComponent(query))+'/13015/1')]);
+    for(const html of pages)for(const a of html.matchAll(/href=["']([^"']*\/job\/([^/"']+)\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/ig)){
+      if(/^(glasgow|london|knutsford|northampton|birmingham|manchester|leeds|bournemouth|edinburgh|sunderland|liverpool|cardiff|stirling|poole|radbroke|milton-keynes)$/i.test(a[2]))put(a[1],clean(a[3]),a[2]+', UK');
+    }
+  }else if(employer==='Microsoft'){
+    const pages=await Promise.all(['',query].map(q=>json(origin+'/api/pcsx/search?'+new URLSearchParams({domain:'microsoft.com',query:q,location:'United Kingdom',start:'0',num:'20',sort_by:'recent'}))));
+    for(const page of pages)for(const x of page?.data?.positions||[]){
+      const loc=[x.location,...(Array.isArray(x.locations)?x.locations:[])].find(v=>typeof v==='string'&&portalUK(v));
+      if(loc&&/^\d+$/.test(x.id))put('/careers/job/'+x.id,x.name||x.title,loc,parseDeadline(x.postedTs)?.slice(0,10));
+    }
+  }else{
+    const pages=await Promise.all(['',query].map(q=>json('https://www.amazon.jobs/en/search.json?'+new URLSearchParams({'country[]':'GBR',base_query:q,offset:'0',result_limit:'50',sort:'recent'}))));
+    for(const page of pages)for(const x of page?.jobs||[]){
+      const id=String(x.id_icims||x.id||'');
+      if(/^\d+$/.test(id)&&/^(?:GBR?|UK|United Kingdom)$/i.test(x.country_code||x.country||''))put('/en-gb/jobs/job/'+id,x.title,(x.city||'')+', UK',x.posted_date);
+    }
+    const html=await search(home+'?filters='+encodeURIComponent(JSON.stringify([{filterName:'country',filterValues:['GBR']}])));
+    for(const a of html.matchAll(/href=["']([^"']*\/jobs\/job\/\d+)["'][^>]*>([\s\S]*?)<\/a>/ig))put(a[1],clean(a[2]));
+  }
+  if(!entries.size)throw Error('No readable IT advert links in the current search');
+  return portalDetails([...entries.values()].sort(portalOrder).slice(0,9),async row=>{
+    const response=await fetch(row.url,{signal:AbortSignal.timeout(5000)});
+    if(!response.ok||new URL(response.url).origin!==origin||new URL(response.url).pathname.replace(/\/$/,'')!==new URL(row.url).pathname.replace(/\/$/,''))throw Error('Advert unavailable');
+    const html=await response.text(),text=clean(html),post=jobSchema(html);
+    if(/no longer (?:accepting applications|available)|vacancy has closed|job has expired|position has been filled/i.test(text))return null;
+    if(employer==='Deloitte'){
+      const m=text.match(/Location\s*:\s*(.{2,150}?)\s+Business Line\s*:/i);
+      if(!m||!text.includes('Job description')||!/apply now|apply for/i.test(text))return null;
+      row.location=m[1]+', UK';
+      row.posted=parseDeadline(text.match(/Date published\s*:\s*(\d{1,2}-[a-z]+-20\d\d)/i)?.[1])?.slice(0,10);
+      row.description=text.split('Job description').pop().split(/Share this job|Back to jobs/i)[0];
+      row.title=clean(html.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i)?.[1]||row.title);
+    }
+    if(employer==='Microsoft'&&!post.description){
+      const detail=await json(origin+'/api/pcsx/position_details?domain=microsoft.com&position_id='+row.url.split('/').pop());
+      const p=detail?.data?.position||detail?.data;
+      if(!p?.description||p.isClosed||p.isActive===false)return null;
+      row.description=p.description;
+    }
+    if(!post.description&&!row.description)return null;
+    return portalJob(site,register,row.url,post,row);
+  });
+}
+
 const enterpriseBoards=[
+  ...focusBoards,
   ...[
     ['lbg.wd3','LBG_Careers','Lloyds Banking Group','finance'],['lseg.wd3','Careers','LSEG','finance'],
     ['hastingsdirect.wd3','External_Careers','Hastings Direct','finance'],['ceh.wd3','ceh_careers','UK Centre for Ecology & Hydrology','public'],
@@ -1232,13 +1378,14 @@ async function publicPortals(register){
   for(const site of enterpriseBoards){if(!byPlatform.has(site[0]))byPlatform.set(site[0],[]);byPlatform.get(site[0]).push(site)}
   const work=[],out=[];
   while(work.length<enterpriseBoards.length)for(const group of byPlatform.values())if(group.length)work.push(group.shift());
+  work.sort((a,b)=>Number(watchNames.has(b[1]))-Number(watchNames.has(a[1])));
   const started=Date.now();
   async function worker(){
     while(work.length&&Date.now()-started<17000){
       const site=work.shift(),[platform,employer]=site;
       const source={kind:platform,employer,board:site[3],portal:true};
       try{
-        const pull=platform==='Workday'?fromWorkday:platform==='Oracle Cloud HCM'?fromOracle:fromPortal;
+        const pull=focusBoards.includes(site)?directUK:platform==='Workday'?fromWorkday:platform==='Oracle Cloud HCM'?fromOracle:fromPortal;
         const jobs=await pull(site,register);
         out.push({source,jobs});
       }catch(e){out.push({source,jobs:[],error:e.message.slice(0,80)})}
@@ -1301,7 +1448,7 @@ async function collect(){
       message: item.error,
     }));
     return {
-      portalHealth,
+      watchlist:checkWatchlist(outcomes,trust),portalHealth,
       discovery:{checked:discovery.checked,pages:discovery.pages,boards:added.length},
       registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,2300),
       feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]).concat([...new Set(checkedPages.map(j=>j.employer))].map(name=>[name,'reviewed',checkedPages.filter(j=>j.employer===name).length,null])),
