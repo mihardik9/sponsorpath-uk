@@ -40,7 +40,7 @@ async function recentLeads(){
 async function reviewedJob(row,sponsors){
  let [employer,sector,platform,title,location,url,publishedAt,closing,description,salary,marker]=row;
  const uk=new Date().toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
- if(closing&&(closing<=uk||!postingWindow()({publishedAt})))return null;
+ if(closing&&(closing<=uk||(publishedAt&&!postingWindow()({publishedAt}))))return null;
  const response=await fetch(url,{signal:AbortSignal.timeout(6500)});
  if(!response.ok||new URL(response.url).hostname!==new URL(url).hostname)return null;
  const html=await response.text();
@@ -54,13 +54,14 @@ async function reviewedJob(row,sponsors){
      try{const o=JSON.parse(m[1]);data.push(...[].concat(o['@graph']||o))}catch{}
    }
    const post=data.find(x=>x?.['@type']==='JobPosting'&&leadKey(x.title).includes(leadKey(title)));
-   if(!post?.datePosted||!post.description)return null;
+   if(!post?.description)return null;
    publishedAt=post.datePosted;description=post.description;
-   if(post.validThrough){const end=Date.parse(post.validThrough+(post.validThrough.length===10?'T23:59:59Z':''));if(!(end>Date.now()))return null;closing=new Date(end).toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T')}
+   closing=deadlineFor(post,clean(description))||closing;
+   if(closing&&closing<=uk)return null;
  }
  const source={kind:'reviewed',board:new URL(url).hostname,employer,sector,careerUrl:url,agency:false,legalNames:[employer]};
  const job=baseJob(source,findSponsor(source,sponsors),{},{id:url.split('/').pop(),url,title,location,publishedAt,description,salary});
- return job?{...job,platform,closing}:null;
+ return job?{...job,platform,closing:closing||job.closing}:null;
 }
 function mergeDirect(existing,extra){
  const key=j=>[j.employer,j.title,j.location.split(',')[0]].map(leadKey).join('|');
@@ -398,10 +399,40 @@ function summary(text){
   return text.slice(start,start+2600);
 }
 
+// Store wall-clock UK deadlines. Date-only adverts stay open through their last day.
+const ukTime=ms=>new Date(ms).toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
+function parseDeadline(raw){
+  if(typeof raw==='number'&&Number.isFinite(raw)&&raw>1e9&&raw<1e14)return ukTime(raw<1e11?raw*1000:raw);
+  let s=String(raw||'').trim().replace(/(\d)(st|nd|rd|th)\b/gi,'$1').replace(/,?\s+at\s+/i,' ');
+  const local=s.match(/^(\d{1,2})[\s./-]+([a-z]+|\d{1,2})[\s./-]+(20\d\d)(.*)$/i);
+  if(local){
+    const month=Number(local[2])||1+'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(local[2].slice(0,3).toLowerCase());
+    s=local[3]+'-'+String(month).padStart(2,'0')+'-'+local[1].padStart(2,'0')+local[4];
+  }
+  const m=s.match(/^(20\d\d-\d\d-\d\d)(?:[T ,]+(\d{1,2})(?::(\d\d))?(?::(\d\d)(?:\.\d+)?)?\s*(am|pm)?\s*(Z|[+-]\d\d:?\d\d|GMT|BST|UTC)?)?$/i);
+  if(!m||!Number.isFinite(Date.parse(m[1]))||new Date(m[1]).toISOString().slice(0,10)!==m[1])return null;
+  let h=Number(m[2]??23);
+  if(m[5]){if(h<1||h>12)return null;h=h%12+(/pm/i.test(m[5])?12:0)}
+  if(h>23||+m[3]>59||+m[4]>59)return null;
+  const wall=m[1]+'T'+String(h).padStart(2,'0')+':'+(m[3]||(m[2]?'00':'59'))+':'+(m[4]||(m[2]?'00':'59'));
+  if(!m[6])return wall;
+  const ms=Date.parse(wall+m[6].toUpperCase().replace(/GMT|UTC/,'Z').replace('BST','+01:00'));
+  return Number.isFinite(ms)?ukTime(ms):null;
+}
+function deadlineFor(item,text=''){
+  const fields=['validThrough','closingDate','closing_date','applicationDeadline','application_deadline','applyBy','apply_by','expiresAt','expires_at','expiryDate','expiry_date','expirationDate','expiresOn','expires_on','applyByDate','applicationClosingDate','applicationEndDate','applicationDeadlineAt','deadline'];
+  const dates=fields.map(k=>item[k]).filter(Boolean).map(parseDeadline).filter(Boolean);
+  const match=text.match(/\b(?:apply by|application deadline|applications? close(?:s)?|closing date(?: for applications)?|expiry date|expires on|apply before)\s*(?:is |on )?[:–-]?\s*(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day,?\s+)?(\d{1,2}(?:st|nd|rd|th)?[ ./-]+(?:[a-z]+|\d{1,2})[ ./-]+20\d\d|20\d\d-\d\d-\d\d)(?:,?\s+(?:at )?(\d{1,2}:\d\d(?:\s*[ap]m)?|\d{1,2}\s*[ap]m)(?:\s+(BST|GMT|UTC))?)?/i);
+  if(match){const d=parseDeadline(match.slice(1).filter(Boolean).join(' '));if(d)dates.push(d)}
+  return dates.sort()[0]||null;
+}
+
 function baseJob(source, sponsor, item, fields) {
   const description = clean(clean(fields.description || "")).replace(/&(?:amp;)*lt;.*?&(?:amp;)*gt;/gi," ");
+  const closing=deadlineFor(item,description);
+  if(closing&&closing<=ukTime(Date.now()))return null;
   const evidence = sponsorshipEvidence(`${fields.title} ${description}`);
-  if (/talent pool|talent community|register your interest|expression of interest|speculative application|general application|future opportunities/i.test(fields.title)||!description || item.isListed===false || (item.validThrough && Date.parse(item.validThrough)<Date.now())) return null;
+  if (/talent pool|talent community|register your interest|expression of interest|speculative application|general application|future opportunities/i.test(fields.title)||!description || item.isListed===false) return null;
   if (!inUk(fields.location || "") || (/\b(?:USA|United States|Ontario|Massachusetts|Alabama|Australia|Canada|MA|AL|PA)\b/.test(fields.location)&&!/(England|United Kingdom|\bUK\b)/i.test(fields.location))) return null;
   if (!linkIsFromSource(fields.url || "", source)) return null;
   return {
@@ -420,6 +451,7 @@ function baseJob(source, sponsor, item, fields) {
     level:level(fields.title,description),
     platform:({workable:"Workable",greenhouse:"Greenhouse",ashby:"Ashby",lever:"Lever",smart:"SmartRecruiters"})[source.kind],
     description: summary(description).slice(0,570),
+    closing,
     updatedAt: fields.updatedAt || null,
     publishedAt: fields.publishedAt || null,
     applyUrl: fields.url,
@@ -451,7 +483,7 @@ async function pullSource(source, sponsor) {
     const results=await Promise.allSettled(picks.map(async j=>{
       const d=JSON.parse(await fetchText(root+"/"+encodeURIComponent(j.id),5500));
       const description=Object.values(d.jobAd?.sections||{}).map(x=>x?.text).join(" ");
-      return baseJob(source,sponsor,d,{id:j.id,title:j.name,description,location:[j.location.city,"UK"].join(", "),type:j.typeOfEmployment?.label,url:d.postingUrl||"https://jobs.smartrecruiters.com/"+source.board+"/"+j.id,publishedAt:j.releasedDate||d.releasedDate,updatedAt:d.dateModified||j.updatedDate});
+      return baseJob(source,sponsor,{...j,...d},{id:j.id,title:j.name,description,location:[j.location.city,"UK"].join(", "),type:j.typeOfEmployment?.label,url:d.postingUrl||"https://jobs.smartrecruiters.com/"+source.board+"/"+j.id,publishedAt:j.releasedDate||d.releasedDate,updatedAt:d.dateModified||j.updatedDate});
     }));
     if(picks.length&&results.every(x=>x.status==="rejected"))throw Error("Details unavailable");
     return results.map(x=>x.value).filter(Boolean);
@@ -618,17 +650,27 @@ async function trusts(sponsors){
   const jobs=reviewed.flatMap(j=>{
     const sponsor=lookup.get(key(j.employer));
     if(now>=j.closing)return [];
-    return [{...j,id:"trac:"+j.applyUrl.split("-v").pop(),platform:"NHS trusts",level:level(j.title,j.description),...details(j.title,j.description,j.location,j.salary),sponsorEntity:sponsor?.name||null,reviewed:"2026-12-23",evidenceQuote:j.evidence==="considered"?"Applications from job seekers who require sponsorship to work in the United Kingdom (UK) are welcome":"",publishedAt:null}];
+    return [{...j,id:"trac:"+j.applyUrl.split("-v").pop(),platform:"NHS trusts",level:level(j.title,j.description),...details(j.title,j.description,j.location,j.salary),sponsorEntity:sponsor?.name||null,reviewed:"2026-12-24",evidence:['8465993','8402793'].includes(j.applyUrl.split('-v').pop())?'check':j.evidence,evidenceQuote:j.evidence==="considered"?"Applications from job seekers who require sponsorship to work in the United Kingdom (UK) are welcome":"",publishedAt:null}];
   });
+  // Original vacancy and Apply links independently checked on 24 December. Never extend this fallback on refresh.
+  const reviewedIds=new Set(['8480419','8483003','8374282','8479873','8475392','8465993','8409926','8402793']);
+  const reviewUntil='2026-12-25T00:00:00Z';
   const live=await Promise.allSettled(jobs.map(async j=>{
-    const response=await fetch(j.applyUrl,{signal:AbortSignal.timeout(6500)});
-    if(!response.ok||new URL(response.url).hostname!=='www.healthjobsuk.com'||!response.url.includes(j.id.slice(5)))return null;
+    const ref=j.id.slice(5);
+    if(!reviewedIds.has(ref))return null;
+    const verifiedCopy=Date.now()<Date.parse(reviewUntil)?{...j,reviewUntil}:null;
+    let response;
+    try{response=await fetch(j.applyUrl,{signal:AbortSignal.timeout(7000)})}catch{return verifiedCopy}
+    if([403,429,500,502,503,504].includes(response.status))return verifiedCopy;
+    if(!response.ok||new URL(response.url).hostname!=='www.healthjobsuk.com')return null;
     const html=await response.text(),text=clean(html);
-    if(!leadKey(text).includes(leadKey(j.title))||!/(apply (now|online|for this job|for this post|for this vacancy)|apply\.trac\.jobs)/i.test(html)||/vacancy (?:has |is )?closed|no longer accepting applications|applications (?:have )?closed/i.test(text))return null;
-    const date=html.match(/"datePosted"\s*:\s*"([^"]+)"/i)?.[1];
-    if(date)return {...j,publishedAt:date};
-    if(/\b(?:posted on|date posted|publication date)\b/i.test(text))return null;
-    return {...j,activityKind:'Reviewed',activityAt:j.reviewed+'T00:00:00Z'};
+    if(/vacancy (?:you tried to view )?(?:has |is )?(?:now )?closed|no longer accepting applications|applications (?:have )?closed|vacancy is no longer available/i.test(text))return null;
+    if(!response.url.includes(ref)||!leadKey(text).includes(leadKey(j.title)))return null;
+    if(!/apply (?:now|online|for this job|for this post|for this vacancy)/i.test(text)&&!/apps\.trac\.jobs/i.test(html))return null;
+    const publishedAt=html.match(/"datePosted"\s*:\s*"([^"]+)"/i)?.[1]||null;
+    const closing=deadlineFor({},text.replace(/\bClosing\s+(?=\d{1,2}\/)/i,'Closing date '))||j.closing;
+    if(!publishedAt&&/\b(?:posted on|date posted|publication date)\b/i.test(text))return null;
+    return {...j,publishedAt,closing};
   }));
   const verified=live.map(r=>r.value).filter(Boolean);
   return {jobs:verified,stats:{reviewed:reviewed.length,included:verified.length}};
@@ -759,7 +801,10 @@ async function publicJobs(sponsors){
   const host='https://www.jobsgopublic.com';
   const page=await fetchText(host+'/jobs/it',8500);
   const paths=[...new Set([...page.matchAll(/href=["'](?:https:\/\/www\.jobsgopublic\.com)?(\/job\/[a-z0-9_-]+-\d+)\/?(?:\?[^"']*)?["']/gi)].map(m=>m[1]))];
-  if(!paths.length)throw Error('Directory unavailable');
+  for(const item of publicReview.filter(j=>j.closing)){
+    const path=new URL(item.applyUrl).pathname;
+    if(!paths.includes(path))paths.push(path);
+  }
   const jobs=[];let parsed=0,read=0;
   async function detail(path){
     const url=host+path;
@@ -769,9 +814,8 @@ async function publicJobs(sponsors){
       try{const obj=JSON.parse(block[1]);entries.push(...[].concat(obj['@graph']||obj))}catch{}
     }
     const j=entries.find(o=>o?.['@type']==='JobPosting');if(!j)return;parsed++;
-    const closing=String(j.validThrough||'');
-    const end=Date.parse(closing.length===10?closing+'T23:59:59Z':closing);
-    if(!(end>Date.now())||/this (?:job|vacancy|advert) (?:has (?:expired|closed)|is no longer available)/i.test(clean(html)))return;
+    const closing=deadlineFor(j,clean(j.description||'')+' '+clean(html));
+    if(!closing||closing<=ukTime(Date.now())||/this (?:job|vacancy|advert) (?:has (?:expired|closed)|is no longer available)/i.test(clean(html)))return;
     const employer=clean(j.hiringOrganization?.name||''),title=clean(j.title||''),description=clean(clean(j.description||''));
     if(!employer||!title||!description)return;
     const address=[].concat(j.jobLocation||[])[0]?.address;
@@ -782,9 +826,9 @@ async function publicJobs(sponsors){
     jobs.push({id:'jgp:'+path.split('-').pop(),platform:'Jobs Go Public',employer,title,description:summary(description).slice(0,800),location,applyUrl:url,agency:false,
       ...details(title,description,location,salary,j.jobLocationType),salary,employmentType:employmentType(String(j.employmentType||'').replace(/_/g,' '),title,description),
       sponsorEntity:sponsor?.name||null,sponsorRating:sponsor?.ratings.join('; ')||'',evidence,evidenceQuote:findEvidenceQuote(description,evidence),level:level(title,description),
-      publishedAt:j.datePosted||null,updatedAt:j.dateModified||null,closing:new Date(end).toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T')});
+      publishedAt:j.datePosted||null,updatedAt:j.dateModified||null,closing});
   }
-  for(let i=0;i<Math.min(paths.length,12);i+=6)await Promise.allSettled(paths.slice(i,i+6).map(detail));
+  for(let i=0;i<Math.min(paths.length,18);i+=6)await Promise.allSettled(paths.slice(i,i+6).map(detail));
   if(!jobs.length)throw Error('IT links '+paths.length+', read '+read+', structured '+parsed+', open 0');
   return jobs;
 }
@@ -800,14 +844,18 @@ function postingWindow(now=Date.now()){
  const midnight=Date.parse(date+'T00:00:00Z');
  const offset=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',hour:'2-digit',hourCycle:'h23'}).format(midnight));
  const lower=midnight-offset*3600000;
- return j=>{if(!j.publishedAt){
+ const currentUK=new Date(now).toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
+ return j=>{
+   if(j.closing&&j.closing<=currentUK)return false;
+   if(!j.publishedAt){
+   if(j.closing&&/^20\d\d-\d\d-\d\dT\d\d:\d\d/.test(j.closing)&&j.evidence!=='no'&&!j.wasDated)return true;
    const ts=Date.parse(j.activityAt);
    return ['Updated','First seen','Reviewed'].includes(j.activityKind)&&ts<=now&&ts>=now-7*86400000;
  }
  if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
-const cacheKey='sponsorpath-jobs-direct-6';
+const cacheKey='sponsorpath-jobs-deadlines-1';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -950,6 +998,7 @@ async function markRecentActivity(outcomes){
       const first=known?known[0]:comparable?now:0;
       const dated=Boolean(j.publishedAt||known?.[2]);
       ids.set(j.id,[first,now,dated]);
+      if(!j.publishedAt&&(dated||(first&&now-first>62*86400000)))j.wasDated=true;
       if(dated||j.evidence==='no')continue;
       const update=Date.parse(j.updatedAt);
       if(j.updatedAt&&!(update<=now&&now-update<=week))continue;
@@ -975,7 +1024,7 @@ async function collect(){
     const pages=Promise.allSettled(reviewedPages.map(row=>reviewedJob(row,register.sponsors)));
     const regular = Promise.all(sources.map(async (source) => {
       if(source.kind==='public'){
-        const checked=checkedPublicJobs(register.sponsors);
+        const checked=checkedPublicJobs(register.sponsors).filter(j=>j.publishedAt);
         try{return {source,jobs:[...checked,...await publicJobs(register.sponsors)]}}catch(error){return {source,jobs:checked,error:'Using reviewed listings only. '+error.message}}
       }
       const sponsor = source.agency?null:findSponsor(source, register.sponsors);
