@@ -483,16 +483,25 @@ async function pullSource(source, sponsor) {
   }
   if(source.kind==="smart"){
     const root="https://api.smartrecruiters.com/v1/companies/"+source.board+"/postings";
-    const pages=await Promise.allSettled(["&q=data%20analyst","&q=analyst","&q=data","&q=software","&q=graduate",""].map(async q=>JSON.parse(await fetchText(root+"?country=gb&limit=100"+q,6500)).content));
+    const terms=["&q=data%20analyst","&q=analyst","&q=data","&q=software","&q=graduate",""];
+    const read=async(q,offset=0)=>JSON.parse(await fetchText(root+"?country=gb&limit=100&offset="+offset+q,5500));
+    const responses=await Promise.allSettled(terms.map(q=>read(q)));
+    const first=responses.at(-1)?.value;
+    const pages=responses.map(r=>({value:r.value?.content}));
+    if(first?.totalFound>100){
+      const extra=await Promise.allSettled(rotatingPages(Math.ceil(first.totalFound/100),3).map(async n=>(await read("",n*100)).content));
+      pages.push(...extra);
+    }
     if(pages.every(x=>!x.value))throw Error("Board unavailable");
     const entries=[...new Map(pages.flatMap(x=>x.value||[]).map(j=>[j.id,j])).values()];
-    const picks=entries.filter(j=>j.location?.country?.toLowerCase()==="gb").sort((a,b)=>Number(/data analyst|insight analyst|BI analyst/i.test(b.name))-Number(/data analyst|insight analyst|BI analyst/i.test(a.name))||Number(tech.test(b.name))-Number(tech.test(a.name))||Number(level(b.name,"")==="Entry route")-Number(level(a.name,"")==="Entry route")||(b.releasedDate||'').localeCompare(a.releasedDate||'')).slice(0,22);
-    const results=await Promise.allSettled(picks.map(async j=>{
+    const picks=entries.filter(j=>j.location?.country?.toLowerCase()==="gb").sort((a,b)=>Number(/data analyst|insight analyst|BI analyst/i.test(b.name))-Number(/data analyst|insight analyst|BI analyst/i.test(a.name))||Number(tech.test(b.name))-Number(tech.test(a.name))||Number(level(b.name,"")==="Entry route")-Number(level(a.name,"")==="Entry route")||(b.releasedDate||'').localeCompare(a.releasedDate||''));
+    const selected=rotatingDetails(picks,30);
+    const results=await Promise.allSettled(selected.map(async j=>{
       const d=JSON.parse(await fetchText(root+"/"+encodeURIComponent(j.id),5500));
       const description=Object.values(d.jobAd?.sections||{}).map(x=>x?.text).join(" ");
       return baseJob(source,sponsor,{...j,...d},{id:j.id,title:j.name,description,location:[j.location.city,"UK"].join(", "),type:j.typeOfEmployment?.label,url:d.postingUrl||"https://jobs.smartrecruiters.com/"+source.board+"/"+j.id,publishedAt:j.releasedDate||d.releasedDate,updatedAt:d.dateModified||j.updatedDate});
     }));
-    if(picks.length&&results.every(x=>x.status==="rejected"))throw Error("Details unavailable");
+    if(selected.length&&results.every(x=>x.status==="rejected"))throw Error("Details unavailable");
     return results.map(x=>x.value).filter(Boolean);
   }
   let url;
@@ -833,39 +842,50 @@ function checkedPublicJobs(sponsors){
     return {...details(j.title,j.description,j.location,j.salary),...j,id:'jgp:'+j.applyUrl.split('-').pop(),platform:'Jobs Go Public',agency:false,reviewed:'2026-12-23',level:level(j.title,j.description),sponsorEntity:sponsor?.name||null,sponsorRating:sponsor?.ratings.join('; ')||''};
   });
 }
+function publicJobPaths(html){
+  const result=new Set();
+  for(const m of html.matchAll(/(?:href\s*=\s*["'](?:https:\/\/www\.jobsgopublic\.com)?|["'])(\/job\/[a-z0-9_-]+-\d+)\/?(?:\?[^"']*)?["']/gi))result.add(m[1]);
+  return [...result];
+}
 async function publicJobs(sponsors){
   const host='https://www.jobsgopublic.com';
-  const page=await fetchText(host+'/jobs/it',8500);
-  const paths=[...new Set([...page.matchAll(/href=["'](?:https:\/\/www\.jobsgopublic\.com)?(\/job\/[a-z0-9_-]+-\d+)\/?(?:\?[^"']*)?["']/gi)].map(m=>m[1]))];
-  for(const item of publicReview.filter(j=>j.closing)){
-    const path=new URL(item.applyUrl).pathname;
-    if(!paths.includes(path))paths.push(path);
-  }
+  const seeds=new Map(publicReview.map(j=>[new URL(j.applyUrl).pathname,j]));
+  seeds.set('/job/digital-analyst-137299',{title:'Digital Analyst',employer:'Belfast City Council',location:'Belfast'});
+  const pages=await Promise.allSettled([1,2,3,4].map(n=>fetchText(host+'/jobs/it'+(n===1?'':'?page='+n),4000)));
+  const paths=new Set(pages.flatMap(p=>p.status==='fulfilled'?publicJobPaths(p.value):[]));
+  // The directory is only a discovery mechanism: verify the official advert, even in fallback.
+  for(const path of seeds.keys())paths.add(path);
   const jobs=[];let parsed=0,read=0;
   async function detail(path){
-    const url=host+path;
-    const html=await fetchText(url,5500);read++;
-    const entries=[];
-    for(const block of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)){
-      try{const obj=JSON.parse(block[1]);entries.push(...[].concat(obj['@graph']||obj))}catch{}
-    }
-    const j=entries.find(o=>o?.['@type']==='JobPosting');if(!j)return;parsed++;
-    const closing=deadlineFor(j,clean(j.description||'')+' '+clean(html));
-    if(!closing||closing<=ukTime(Date.now())||/this (?:job|vacancy|advert) (?:has (?:expired|closed)|is no longer available)/i.test(clean(html)))return;
-    const employer=clean(j.hiringOrganization?.name||''),title=clean(j.title||''),description=clean(clean(j.description||''));
-    if(!employer||!title||!description)return;
+    const url=host+path,r=await fetch(url,{signal:AbortSignal.timeout(4200)});
+    if(!r.ok||new URL(r.url).origin!==host||new URL(r.url).pathname.replace(/\/$/,'')!==path)throw Error('Advert unavailable');
+    const html=await r.text(),text=clean(html);read++;
+    if(/this (?:job|vacancy|advert) (?:has (?:expired|closed)|is no longer available)|no longer accepting applications|position has been filled/i.test(text))return;
+    const j=jobSchema(html),seed=seeds.get(path)||{};
+    const title=clean(j.title||html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||'');
+    const org=clean(j.hiringOrganization?.name||html.match(/<a\b[^>]*href=["'][^"']*\/organization\/[^"']+["'][^>]*>([\s\S]*?)<\/a>/i)?.[1]||seed.employer||'');
     const address=[].concat(j.jobLocation||[])[0]?.address;
-    const location=clean(address?.addressLocality||address?.addressRegion||'UK');
-    const sponsor=sponsors.get(normaliseName(employer));
-    const evidence=sponsorshipEvidence(description),pay=j.baseSalary?.value;
+    const country=address?.addressCountry?.name||address?.addressCountry;
+    if(country&&!/^(?:GBR?|UK|United Kingdom|Great Britain)$/i.test(country))return;
+    const location=clean(address?.addressLocality||address?.addressRegion||seed.location||'United Kingdom');
+    const desc=clean(clean(j.description||''))||text.split(/Job Details:|Vacancy ID:|About the role|The Role:/i).slice(1).join(' ').split(/Similar jobs|Related jobs|Job seeker advice/i)[0];
+    const closing=deadlineFor(j,desc+' '+text.replace(/Vacancy closing date:/i,'Closing Date:'));
+    const posted=text.match(/\b(?:date posted|posted on|publication date)\s*:?\s*(\d{1,2}[ .\/-]+[a-z]+[ .\/-]+20\d\d|20\d\d-\d\d-\d\d)/i)?.[1];
+    const publishedAt=j.datePosted||parseDeadline(posted)?.slice(0,10)||null;
+    if(!title||!org||desc.length<70||(!publishedAt&&!closing)||closing&&closing<=ukTime(Date.now()))return;
+    if(!j.description&&!/\bapply(?: now| for this job| online)?\b/i.test(text))return;
+    if(seed.title&&!leadKey(title).includes(leadKey(seed.title))&&!leadKey(seed.title).includes(leadKey(title)))return;
+    parsed++;
+    const sponsor=sponsors.get(normaliseName(org)),evidence=sponsorshipEvidence(desc),pay=j.baseSalary?.value;
     const salary=j.baseSalary?.currency==='GBP'&&pay?.unitText==='YEAR'&&Number(pay.minValue||pay.value)?'£'+Number(pay.minValue||pay.value).toLocaleString('en-GB')+(Number(pay.maxValue)?' – £'+Number(pay.maxValue).toLocaleString('en-GB'):'')+' per year':'';
-    jobs.push({id:'jgp:'+path.split('-').pop(),platform:'Jobs Go Public',employer,title,description:summary(description).slice(0,800),location,applyUrl:url,agency:false,
-      ...details(title,description,location,salary,j.jobLocationType),salary,employmentType:employmentType(String(j.employmentType||'').replace(/_/g,' '),title,description),
-      sponsorEntity:sponsor?.name||null,sponsorRating:sponsor?.ratings.join('; ')||'',evidence,evidenceQuote:findEvidenceQuote(description,evidence),level:level(title,description),
-      publishedAt:j.datePosted||null,updatedAt:j.dateModified||null,closing});
+    jobs.push({id:'jgp:'+path.split('-').pop(),platform:'Jobs Go Public',employer:org,title,description:summary(desc).slice(0,800),location,applyUrl:url,agency:false,sector:'public',
+      ...details(title,desc,location,salary,j.jobLocationType),salary,employmentType:employmentType(String(j.employmentType||'').replace(/_/g,' '),title,desc),
+      sponsorEntity:sponsor?.name||null,sponsorRating:sponsor?.ratings.join('; ')||'',evidence,evidenceQuote:findEvidenceQuote(desc,evidence),level:level(title,desc),
+      publishedAt,updatedAt:j.dateModified||null,closing});
   }
-  for(let i=0;i<Math.min(paths.length,18);i+=6)await Promise.allSettled(paths.slice(i,i+6).map(detail));
-  if(!jobs.length)throw Error('IT links '+paths.length+', read '+read+', structured '+parsed+', open 0');
+  const queue=rotatingDetails([...paths],42);
+  for(let i=0;i<queue.length;i+=14)await Promise.allSettled(queue.slice(i,i+14).map(detail));
+  if(!jobs.length)throw Error('IT links '+paths.size+', read '+read+', structured '+parsed+', open 0');
   return jobs;
 }
 // Public reads share one feed snapshot per 30-minute UTC window.
@@ -884,7 +904,7 @@ function postingWindow(now=Date.now()){
  return j=>{
    if(j.closing&&j.closing<=currentUK)return false;
    if(!j.publishedAt){
-   if(j.closing&&/^20\d\d-\d\d-\d\dT\d\d:\d\d/.test(j.closing)&&j.evidence!=='no'&&!j.wasDated)return true;
+   if(j.closing&&/^20\d\d-\d\d-\d\dT\d\d:\d\d/.test(j.closing)&&!j.wasDated)return true;
    const ts=Date.parse(j.activityAt);
    return ['Updated','First seen','Reviewed'].includes(j.activityKind)&&ts<=now&&ts>=now-7*86400000;
  }
@@ -892,6 +912,7 @@ function postingWindow(now=Date.now()){
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
 const cacheKey='sponsorpath-uk50-v3';
+const collectorVersion='coverage-2026-12-25-v1';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -904,7 +925,7 @@ async function refresh(){
       const checked=Date.parse(candidate.checkedAt);
       if(candidate.jobs?.length && checked<=Date.now() && Date.now()-checked<6*3600000){
         previous=candidate;
-        if(Math.floor(checked/windowMs)===Math.floor(Date.now()/windowMs))return {...previous,snapshot:'shared'};
+        if(candidate.collectorVersion===collectorVersion&&Math.floor(checked/windowMs)===Math.floor(Date.now()/windowMs))return {...previous,snapshot:'shared'};
       }
     }
   }catch{console.warn('Snapshot read unavailable')}
@@ -1046,7 +1067,7 @@ async function markRecentActivity(outcomes){
       const dated=Boolean(j.publishedAt||known?.[2]);
       ids.set(j.id,[first,now,dated]);
       if(!j.publishedAt&&(dated||(first&&now-first>62*86400000)))j.wasDated=true;
-      if(dated||j.evidence==='no')continue;
+      if(dated)continue;
       const update=Date.parse(j.updatedAt);
       if(j.updatedAt&&!(update<=now&&now-update<=week))continue;
       if(first&&now-first>62*86400000)continue;
@@ -1141,7 +1162,7 @@ function checkWatchlist(outcomes,trust){
   return Object.entries(watchGroups).flatMap(([sector,names])=>names.map(name=>{
     const rows=outcomes.filter(o=>o.source.employer===name);
     const trustBoard=sector==='Healthcare';
-    const attempted=trustBoard?reviewed.some(j=>j.employer===name):rows.length>0;
+    const attempted=trustBoard?reviewed.some(j=>j.employer===name):rows.some(o=>!o.skipped);
     const problem=trustBoard?Boolean(trust.stats.errors?.length):rows.length>0&&rows.every(o=>o.error);
     const boards=trustBoard?['HealthJobsUK advert checks']:[...new Set(rows.map(o=>o.source.kind))];
     return {name,sector,boards,attempted,problem};
@@ -1193,7 +1214,7 @@ async function directUK(site,register){
     for(const a of html.matchAll(/href=["']([^"']*\/jobs\/job\/\d+)["'][^>]*>([\s\S]*?)<\/a>/ig))put(a[1],clean(a[2]));
   }
   if(!entries.size)throw Error('No readable IT advert links in the current search');
-  return portalDetails([...entries.values()].sort(portalOrder).slice(0,9),async row=>{
+  return portalDetails(rotatingDetails([...entries.values()].sort(portalOrder),16),async row=>{
     const response=await fetch(row.url,{signal:AbortSignal.timeout(5000)});
     if(!response.ok||new URL(response.url).origin!==origin||new URL(response.url).pathname.replace(/\/$/,'')!==new URL(row.url).pathname.replace(/\/$/,''))throw Error('Advert unavailable');
     const html=await response.text(),text=clean(html),post=jobSchema(html);
@@ -1254,6 +1275,19 @@ const enterpriseBoards=[
 
 const portalIT=/solution design|analyst|analytics|informatics|data|developer|software|devops|platform engineer|architect|technolog|cloud|cyber|systems? engineer|security engineer|machine learning|business intelligence|IT support|Power BI|QA engineer|programmer|full.stack|front.end|back.end|site reliability|test engineer|digital|SAP |Python|Java |graduate engineer/i;
 const portalUK=s=>/\b(?:United Kingdom|Great Britain|GBR?|UK|England|Scotland|Wales|Northern Ireland)\b/i.test(s)||(!/\b(?:USA|Canada|Ontario|Australia|MA|TX|US|India|Ireland|Singapore|France|Germany|Poland|Spain|Romania|China|Philippines)\b/i.test(s)&&inUk(s));
+// Bounded collection: read the first page plus rotating additional pages.
+function rotatingPages(total,maxAdditional,slot=Math.floor(Date.now()/windowMs)){
+  const n=Math.max(0,Math.min(200,Math.ceil(total))-1);
+  if(!n)return [];
+  const size=Math.min(maxAdditional,n),start=slot*size%n;
+  return Array.from({length:size},(_,i)=>1+(start+i)%n);
+}
+// Keep a few high-priority results and rotate the remaining detail budget.
+function rotatingDetails(rows,limit,slot=Math.floor(Date.now()/windowMs)){
+  if(rows.length<=limit)return rows;
+  const fixed=Math.min(3,Math.floor(limit/3)),rest=rows.slice(fixed),size=limit-fixed,start=slot*size%rest.length;
+  return rows.slice(0,fixed).concat(Array.from({length:size},(_,i)=>rest[(start+i)%rest.length]));
+}
 const portalOrder=(a,b)=>Number(/data analyst|graduate|junior|early career|apprentice|entry.level|intern\b/i.test(b.title))-Number(/data analyst|graduate|junior|early career|apprentice|entry.level|intern\b/i.test(a.title));
 function jobSchema(html){
   for(const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)){
@@ -1281,7 +1315,7 @@ function portalJob(site,register,url,job,fallback={}){
   const source={kind:'reviewed',board:u.hostname,careerUrl:url,employer,sector,agency:false,legalNames:names};
   const sponsor=findSponsor(source,register);
   const j=baseJob(source,sponsor,job,{id:url,url,title,location,description,publishedAt:job.datePosted||fallback.posted||null,updatedAt:job.dateModified||null,type:[].concat(job.employmentType||fallback.type||'').join(' ').replace(/_/g,' ')});
-  if(!j||j.evidence==='no')return null;
+  if(!j)return null;
   if(fallback.end)j.closing=[j.closing,parseDeadline(fallback.end)].filter(Boolean).sort()[0]||null;
   return {...j,platform,sourceUrl:home,groupBoard:!sponsor&&!legal&&!entity};
 }
@@ -1299,15 +1333,19 @@ async function fromWorkday(site,register){
   const uk=country?.values?.find(v=>/United Kingdom/i.test(v.descriptor));
   if(list.total>20)list=uk?await load('',{locationCountry:[uk.id]}):await load('United Kingdom');
   const rows=list.jobPostings||[];
-  if(uk&&list.total>20){const page=1+Math.floor(Date.now()/windowMs)%Math.ceil((list.total-20)/20);try{rows.push(...(await load('',{locationCountry:[uk.id]},page*20)).jobPostings)}catch{}}
+  if(list.total>20){
+    const pages=Math.ceil(list.total/20), offsets=rotatingPages(pages,5);
+    const batches=await Promise.allSettled(offsets.map(n=>load(uk?'':'United Kingdom',uk?{locationCountry:[uk.id]}:{},n*20)));
+    for(const b of batches)if(b.status==='fulfilled')rows.push(...(b.value.jobPostings||[]));
+  }
   if(site[1]==='Santander'){
     const local=await Promise.allSettled(['Milton Keynes','Santander UK','London','Redhill'].map(q=>load(q)));
     const ids=new Set(rows.map(x=>x.externalPath));
     for(const p of local)for(const x of p.value?.jobPostings||[])if(!ids.has(x.externalPath)){rows.push(x);ids.add(x.externalPath)}
   }
-  const candidates=rows.filter(x=>portalIT.test(x.title)&&/^\/job\//.test(x.externalPath)).sort(portalOrder);
+  const candidates=[...new Map(rows.filter(x=>portalIT.test(x.title)&&/^\/job\//.test(x.externalPath)).map(x=>[x.externalPath,x])).values()].sort(portalOrder);
   if(site[1]==='Santander')candidates.sort((a,b)=>Number(/milton.keynes|redhill|london|united kingdom/i.test(b.externalPath+' '+b.locationsText))-Number(/milton.keynes|redhill|london|united kingdom/i.test(a.externalPath+' '+a.locationsText)));
-  return portalDetails(candidates.slice(0,6),async row=>{
+  return portalDetails(rotatingDetails(candidates,14),async row=>{
     const data=await (await boardRequest(root+row.externalPath)).json(),d=data.jobPostingInfo;
     if(!d||d.canApply===false||d.isActive===false)return null;
     const location=[d.location,...(d.additionalLocations||[]),row.locationsText].filter(Boolean).find(portalUK)||d.location;
@@ -1323,38 +1361,71 @@ async function portalDetails(rows,one){
   if(rows.length&&all.every(x=>x.status==='rejected'))throw Error('Advert details unavailable');
   return all.map(x=>x.value).filter(Boolean);
 }
+function oracleListingIds(html,home){
+  const ids=new Set();
+  for(const m of html.matchAll(/(?:href=["']([^"']+)["']|"(?:jobId|requisitionId|Id)"\s*:\s*"?(\d{6,12})"?)/gi)){
+    if(m[2]){ids.add(m[2]);continue}
+    try{const u=new URL(m[1].replace(/&amp;/g,'&'),home);
+      if(u.origin===home.origin){const id=u.pathname.match(/\/job\/(\d+)\/?$/i)?.[1];if(id)ids.add(id)}
+    }catch{}
+  }
+  return [...ids];
+}
+function oracleHtmlFields(html,id){
+  const text=clean(html);
+  if(!text.includes(String(id))||!/\bapply(?: now| for this job)?\b/i.test(text)||/no longer accepting applications|position has been filled|vacancy (?:has |is )?closed|temporarily unavailable/i.test(text))return {};
+  const title=clean(html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||'');
+  const location=text.match(/\bLocations?\s*:?\s+(.*?)\s+Job Schedule\b/i)?.[1]||'';
+  const date=text.match(/\bPosting Date\s+(\d{1,2})\/(\d{1,2})\/(20\d\d)/i);
+  const posted=date?date[3]+'-'+date[1].padStart(2,'0')+'-'+date[2].padStart(2,'0'):null;
+  const description=text.split(/\bJob Description\b/i)[1]?.split(/\bAbout Us\b|\bSimilar Jobs\b/i)[0]||'';
+  return {title,location,posted,description};
+}
 async function fromOracle(site,register){
-  const home=new URL(site[3]),code=home.pathname.split('/').pop();
+  const home=new URL(site[3]),code=home.pathname.split('/').pop(),isJpm=site[1]==='JPMorgan Chase';
   const root=home.origin+'/hcmRestApi/resources/latest/';
   const headers={'Accept-Language':'en',Accept:'application/json'};
   const read=async (name,finder,expand='')=>(await boardRequest(root+name+'?onlyData=true&finder='+encodeURIComponent(finder)+expand,{headers})).json();
   const term=['analyst','software','data','engineer'][Math.floor(Date.now()/windowMs)%4];
-  const geographic=site[1]==='JPMorgan Chase'?',locationId=300000000289276,locationLevel=country':'';
-  const search=async k=>{
-    const request='findReqs;siteNumber='+code+',facetsList=LOCATIONS;CATEGORIES'+geographic+(k?',keyword='+k:'')+',limit=50,offset=0,sortBy=POSTING_DATES_DESC';
+  const geographic=isJpm?',locationId=300000000289276,locationLevel=country':'';
+  const search=async (k,offset=0)=>{
+    const request='findReqs;siteNumber='+code+',facetsList=LOCATIONS;CATEGORIES'+geographic+(k?',keyword='+k:'')+',limit=50,offset='+offset+',sortBy=POSTING_DATES_DESC';
     const data=await read('recruitingCEJobRequisitions',request,'&expand=requisitionList');
-    return data.items?.[0]?.requisitionList;
+    const result=data.items?.[0]||{};
+    return {rows:result.requisitionList,total:Number(result.TotalJobsCount||result.TotalCount||result.totalCount||0)};
   };
   const pages=await Promise.allSettled([search(''),search(term)]);
-  const lists=pages.map(p=>p.value).filter(Array.isArray);
-  if(!lists.length&&site[1]!=='JPMorgan Chase')throw Error('No public requisition list');
-  const rows=[...new Map(lists.flat().map(j=>[j.Id,j])).values()];
-  const chosen=rows.filter(x=>portalIT.test(x.Title)&&/^[\w-]+$/.test(x.Id)&&portalUK(x.PrimaryLocation));
-  if(site[1]==='JPMorgan Chase'&&!chosen.length){
-    for(const Id of ['210817442','210797892','210809912','210751873','210765078','210817432','210795852','210779500'])chosen.push({Id});
+  const rows=new Map();
+  for(const page of pages)for(const j of page.value?.rows||[])rows.set(String(j.Id),j);
+  const first=pages[0].value,total=first?.total||0;
+  const more=total>50?rotatingPages(Math.ceil(total/50),4):first?.rows?.length===50?[1+Math.floor(Date.now()/windowMs)%4]:[];
+  const extra=await Promise.allSettled(more.map(n=>search('',n*50)));
+  for(const page of extra)for(const j of page.value?.rows||[])rows.set(String(j.Id),j);
+  let chosen=[...rows.values()].filter(x=>portalIT.test(x.Title)&&/^\d+$/.test(String(x.Id))&&portalUK(x.PrimaryLocation||''));
+  if(isJpm&&!chosen.length){
+    const ukSearch=home.href+'/jobs?'+new URLSearchParams({location:'United Kingdom',locationId:'300000000289276',locationLevel:'country'});
+    const html=await fetchText(ukSearch,4600).catch(()=>'');
+    const ids=oracleListingIds(html,home);
+    // Last known official adverts are revalidated live; no invented posting dates.
+    for(const Id of [...new Set([...ids,'210817442','210797892','210809912','210751873','210765078','210817432','210795852','210779500','210810009','210798676'])])chosen.push({Id});
   }
-  return portalDetails(chosen.slice(0,8),async x=>{
+  if(!chosen.length&&!pages.some(p=>Array.isArray(p.value?.rows)))throw Error('No readable public requisition list');
+  return portalDetails(rotatingDetails(chosen.map(j=>({...j,title:j.Title||''})).sort(portalOrder),16),async x=>{
     const url=home.href+'/job/'+x.Id;
     const data=await read('recruitingCEJobRequisitionDetails','ById;Id='+x.Id+',siteNumber='+code).catch(()=>null);
     const d=data?.items?.[0]||{};
-    if(d.Id&&String(d.Id)!==String(x.Id))return null;
+    if(d.Id&&String(d.Id)!==String(x.Id)||d.IsActive===false||d.IsPostingActive===false)return null;
     const description=d.ExternalDescriptionStr||d.ExternalDescription;
-    const details=description?{}:jobSchema(await fetchText(url,4000));
-    if(!description&&!details.description)throw Error('No current Oracle advert');
-    return portalJob(site,register,url,details,{title:d.Title||x.Title,description,location:d.PrimaryLocation||x.PrimaryLocation,posted:d.PostedDate||x.PostedDate||d.ExternalPublishedDate,end:d.ExternalEndDate||x.ExternalEndDate,type:d.JobSchedule});
+    let post={},fallback={};
+    if(!description){
+      const r=await fetch(url,{signal:AbortSignal.timeout(4600)});
+      if(!r.ok||new URL(r.url).origin!==home.origin||!new URL(r.url).pathname.match(new RegExp('/job/'+x.Id+'/?$')))throw Error('Official advert unavailable');
+      const html=await r.text();post=jobSchema(html);fallback=oracleHtmlFields(html,x.Id);
+      if(!post.description&&!fallback.description)throw Error('No current Oracle advert');
+    }
+    return portalJob(site,register,url,post,{title:d.Title||x.Title||fallback.title,description:description||fallback.description,location:d.PrimaryLocation||x.PrimaryLocation||fallback.location,posted:d.PostedDate||x.PostedDate||d.ExternalPublishedDate||fallback.posted,end:d.ExternalEndDate||x.ExternalEndDate,type:d.JobSchedule});
   });
 }
-
 const portalPaths={
   'SAP SuccessFactors':/\/job\/[^/]+\/[a-z0-9_-]+/i,
   'Oracle Taleo':/\/jobdetail\.ftl\?[^#]*job=/i,
@@ -1405,7 +1476,7 @@ async function fromPortal(site,register){
   if(!ads.size)throw Error('No readable public vacancy links');
   const priority=x=>Number(portalIT.test(x.title+' '+x.url))+Number(portalUK(x.title+' '+x.url.replace(/-/g,' ')));
   const picks=[...ads.values()].sort((a,b)=>priority(b)-priority(a)||portalOrder(a,b));
-  return portalDetails(picks.slice(0,employer==='BT Group'?10:5),async row=>{
+  return portalDetails(rotatingDetails(picks,employer==='BT Group'?16:10),async row=>{
     const r=await fetch(row.url+(platform==='iCIMS'?'?in_iframe=1':''),{signal:AbortSignal.timeout(5100)});
     if(!r.ok||new URL(r.url).origin!==url.origin||!paths.test(r.url))throw Error('Advert unavailable');
     const html=await r.text(),job=jobSchema(html),text=clean(html);
@@ -1427,7 +1498,11 @@ async function publicPortals(register){
   for(const site of enterpriseBoards){if(!byPlatform.has(site[0]))byPlatform.set(site[0],[]);byPlatform.get(site[0]).push(site)}
   const work=[],out=[];
   while(work.length<enterpriseBoards.length)for(const group of byPlatform.values())if(group.length)work.push(group.shift());
-  work.sort((a,b)=>Number(watchNames.has(b[1]))-Number(watchNames.has(a[1])));
+  const priority=work.filter(s=>watchNames.has(s[1])),others=work.filter(s=>!watchNames.has(s[1]));
+  const rotate=rows=>{const offset=Math.floor(Date.now()/windowMs)*7%Math.max(rows.length,1);return rows.slice(offset).concat(rows.slice(0,offset))};
+  work.length=0;
+  const a=rotate(priority),b=rotate(others);
+  while(a.length||b.length){if(a.length)work.push(a.shift());if(a.length)work.push(a.shift());if(b.length)work.push(b.shift())}
   const started=Date.now();
   async function worker(){
     while(work.length&&Date.now()-started<17000){
@@ -1441,6 +1516,7 @@ async function publicPortals(register){
     }
   }
   await Promise.all(Array.from({length:12},worker));
+  for(const site of work)out.push({source:{kind:site[0],employer:site[1],board:site[3],portal:true},jobs:[],error:'Not checked: collection time budget',skipped:true});
   return out;
 }
 
@@ -1475,7 +1551,7 @@ async function collect(){
     const portalHealth={};
     for(const [platform] of enterpriseBoards){
       const matching=extended.filter(o=>o.source.kind===platform);
-      portalHealth[platform]={configured:enterpriseBoards.filter(b=>b[0]===platform).length,checked:matching.length,readable:matching.filter(o=>!o.error).length};
+      portalHealth[platform]={configured:enterpriseBoards.filter(b=>b[0]===platform).length,checked:matching.filter(o=>!o.skipped).length,readable:matching.filter(o=>!o.error).length,skipped:matching.filter(o=>o.skipped).length};
     }
     outcomes.push(...extended);
     const trust=await nhs;
@@ -1497,9 +1573,11 @@ async function collect(){
       message: item.error,
     }));
     return {
-      watchlist:checkWatchlist(outcomes,trust),portalHealth,
+      collectorVersion,watchlist:checkWatchlist(outcomes,trust),portalHealth,
+      sampledSources:[...new Set(outcomes.filter(o=>o.source.portal||['smart','public'].includes(o.source.kind)||o.source.initial).map(o=>o.source.employer))],
+      jobLimit:3000,truncated:unique.length>3000,
       discovery:{checked:discovery.checked,pages:discovery.pages,boards:added.length},
-      registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,2300),
+      registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,3000),
       feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]).concat([...new Set(checkedPages.map(j=>j.employer))].map(name=>[name,'reviewed',checkedPages.filter(j=>j.employer===name).length,null])),
       checkedAt: new Date().toISOString(),
       registerSource: REGISTER_PAGE,
