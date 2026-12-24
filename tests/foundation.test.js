@@ -86,3 +86,37 @@ test('Amazon accepts same-ID official redirect and normalizes posted date',()=>{
   assert.equal(w.amazonPosted('December 22, 2026'),'2026-12-22');
   assert.equal(w.amazonPosted('yesterday'),null);
 });
+
+test('LLM extracts only exact, independently validated evidence',()=>{
+  const job={title:'Junior Data Analyst'};
+  const advert='No experience required. We offer UK visa sponsorship.';
+  const raw={role:'data_analyst',role_quote:'Data Analyst',seniority:'junior',seniority_quote:'Junior Data Analyst',sponsorship:'stated',sponsorship_quote:'We offer UK visa sponsorship'};
+  const accepted=w.validateAI(raw,job,advert);
+  assert.equal(accepted.role,'data_analyst');
+  assert.equal(accepted.juniorBoost,5);
+  assert.equal(accepted.sponsorship,'stated');
+  assert.equal(w.validateAI({...raw,sponsorship_quote:'We definitely offer a visa'},job,advert).sponsorship,null);
+  assert.equal(w.validateAI(raw,job,advert+' We cannot offer visa sponsorship.').sponsorship,null);
+  assert.equal(w.validateAI(raw,job,'No experience required.').sponsorship,null);
+  assert.equal(w.validateAI(raw,{title:'Senior Data Analyst'},advert).juniorBoost,0);
+});
+test('local inference calls only loopback and rejects fabricated evidence',async()=>{
+  const job={title:'Junior Data Engineer'};
+  const advert='No experience required. We cannot offer visa sponsorship.';
+  const result=await w.localInference('qwen2.5:1.5b',job,advert,async(url,options)=>{
+    assert.equal(url,'http://127.0.0.1:11434/api/generate');
+    assert.equal(options.redirect,'error');
+    assert.equal(JSON.parse(options.body).stream,false);
+    return {ok:true,json:async()=>({response:JSON.stringify({role:'data_engineer',role_quote:'Data Engineer',seniority:'junior',seniority_quote:'Junior Data Engineer',sponsorship:'stated',sponsorship_quote:'We cannot offer visa sponsorship'})})};
+  });
+  assert.equal(result.role,'data_engineer');
+  assert.equal(result.sponsorship,null);
+  await assert.rejects(w.localInference('qwen2.5:1.5b',job,advert,async()=>({ok:false,status:503})));
+});
+test('Pinpoint accepts only the verified tenant and a vacancy UUID',()=>{
+  const source={kind:'pinpoint',board:'gembaadvantage'};
+  const valid='https://gembaadvantage.pinpointhq.com/en/postings/30a54ce2-2a9b-4d14-b20d-bfd2073d338d';
+  assert.equal(w.directLink(valid,source),true);
+  assert.equal(w.directLink(valid.replace('gembaadvantage','other'),source),false);
+  assert.equal(w.directLink(valid+'/anything',source),false);
+});
