@@ -650,7 +650,35 @@ const reviewed=[
   }
 ]
 ;
+// HealthJobsUK IT category. Only follow original Trac adverts for monitored trusts.
+async function trustDirectory(sponsors){
+  const root='https://www.healthjobsuk.com';
+  const html=await fetchText(root+'/job_list/Administrative_Services/s7/Information_Management_Technology/d504?set-locale=en-gb',5300);
+  const key=s=>s.toLowerCase().replace(/&/g,'and').replace(/[^a-z0-9]/g,'');
+  const refs=new Set(reviewed.map(j=>j.applyUrl.split('-v').pop()));
+  const links=new Map();
+  for(const a of html.matchAll(/href=["'](?:https:\/\/www\.healthjobsuk\.com)?(\/job\/UK\/[^"'?#]+-v(\d+))[^"']*["']/gi)){
+    if(refs.has(a[2]))continue;
+    const org=watchGroups.Healthcare.find(n=>key(a[1]).includes(key(n)));
+    if(org)links.set(a[2],{org,id:a[2],url:root+a[1]});
+  }
+  return portalDetails([...links.values()].slice(0,12),async ({org,id,url})=>{
+    const r=await fetch(url,{signal:AbortSignal.timeout(5200)});
+    if(!r.ok||new URL(r.url).origin!==root||!r.url.includes('-v'+id))return null;
+    const page=await r.text(),post=jobSchema(page),text=clean(page);
+    if(!/Apply online now|Apply for this job/i.test(text)||/vacancy .*?is now closed|no longer accepting applications/i.test(text))return null;
+    const title=clean(page.match(/<title[^>]*>\s*Job vacancy:\s*([^,]+)/i)?.[1]||post.title||'');
+    const loc=text.match(/\bTown\s+(.{2,42}?)\s+(?:Salary|Postcode|Closing|Contract)/i)?.[1];
+    const end=deadlineFor(post,text.replace(/\bClosing\s+(?=\d{1,2}\/)/i,'Closing date '));
+    if(!end||end<=ukTime(Date.now())||!key(text).includes(key(org)))return null;
+    const description=text.split(/Job overview/i)[1]?.split(/Applicant requirements|Documents to download/i)[0];
+    const j=portalJob(['NHS trusts',org,'health',root,org],sponsors,url,post,{title,description,location:loc?loc+', UK':'United Kingdom',end});
+    return j?{...j,id:'trac:'+id}:null;
+  });
+}
+
 async function trusts(sponsors){
+  const directory=trustDirectory(sponsors).catch(()=>null);
   const key=x=>x.toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]/g,"").replace(/^the/,"");
   const lookup=new Map([...sponsors.values()].filter(s=>/nhs.*trust/i.test(s.name)).map(s=>[key(s.name),s]));
   const now=new Date().toLocaleString("sv-SE",{timeZone:"Europe/London"}).replace(" ","T");
@@ -680,7 +708,8 @@ async function trusts(sponsors){
     return {...j,publishedAt,closing};
   }));
   const verified=live.map(r=>r.value).filter(Boolean);
-  return {jobs:verified,stats:{reviewed:reviewed.length,included:verified.length}};
+  const extra=await directory;
+  return {jobs:verified.concat(extra||[]),stats:{reviewed:reviewed.length,included:verified.length+(extra?.length||0),directoryRead:extra!==null}};
 }
 
 // Only public IT listings with an original advert and a current closing date.
@@ -862,7 +891,7 @@ function postingWindow(now=Date.now()){
  if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
-const cacheKey='sponsorpath-uk50-v1';
+const cacheKey='sponsorpath-uk50-v2';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -1161,12 +1190,15 @@ async function directUK(site,register){
     const html=await response.text(),text=clean(html),post=jobSchema(html);
     if(/no longer (?:accepting applications|available)|vacancy has closed|job has expired|position has been filled/i.test(text))return null;
     if(employer==='Deloitte'){
-      const m=text.match(/Location\s*:\s*(.{2,150}?)\s+Business Line\s*:/i);
-      if(!m||!text.includes('Job description')||!/apply now|apply for/i.test(text))return null;
+      const m=text.match(/Location\s*:\s*(.{2,180}?)\s+Business Line\s*:/i);
+      if(!m||!/job description/i.test(text)||!(/\bapply\b/i.test(text)&&/Login\?jobId=\d+|apply now/i.test(html)))return null;
+      if(!/belfast|london|bristol|edinburgh|glasgow|leeds|birmingham|manchester|cardiff|newcastle|reading|cambridge|nottingham|aberdeen|milton keynes|united kingdom|ipswich|liverpool|sheffield|southampton|nationwide/i.test(m[1]))return null;
       row.location=m[1]+', UK';
       row.posted=parseDeadline(text.match(/Date published\s*:\s*(\d{1,2}-[a-z]+-20\d\d)/i)?.[1])?.slice(0,10);
-      row.description=text.split('Job description').pop().split(/Share this job|Back to jobs/i)[0];
-      row.title=clean(html.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i)?.[1]||row.title);
+      row.description=text.split(/Job description/i).pop().split(/Share this job|Back to jobs/i)[0];
+      row.title=clean(row.title).split(/share this/i)[0].trim();
+      if(!post.datePosted&&row.posted)post.datePosted=row.posted;
+      if(!post.jobLocation?.length&&!post.jobLocation?.address)delete post.jobLocation;
     }
     if(employer==='Microsoft'&&!post.description){
       const detail=await json(origin+'/api/pcsx/position_details?domain=microsoft.com&position_id='+row.url.split('/').pop());
@@ -1199,7 +1231,7 @@ const enterpriseBoards=[
     ['geduglobal-iabmbn.fa.ocs','GEDU','GEDU','education'],['hdga.fa.em3','lucygroup','Lucy Group','engineering']
   ].map(([host,site,name,sector])=>['Oracle Cloud HCM',name,sector,'https://'+host+'.oraclecloud.com/hcmUI/CandidateExperience/en/sites/'+site]),
   ['SAP SuccessFactors','BT Group','tech','https://jobs.bt.com/BT/search/','British Telecommunications plc'],
-  ['SAP SuccessFactors','Capgemini','consulting','https://jobs.capgemini.com/search/','Capgemini UK plc'],
+  ['SAP SuccessFactors','Capgemini','consulting','https://careers.capgemini.com/search/','Capgemini UK plc'],
   ['SAP SuccessFactors','EY','consulting','https://careers.ey.com/ey/search/','Ernst & Young LLP'],
   ['SAP SuccessFactors','HSBC','finance','https://apply.careers.hsbc.com/search/'],
   ...[['kingfisher2','Kingfisher'],['bandq','B&Q'],['odgers','Odgers'],['consilio','Consilio'],['rws','RWS'],['changegrowlive','Change Grow Live'],['uk-merlinentertainments','Merlin Entertainments']].map(([key,name])=>['iCIMS',name,'other','https://careers-'+key+'.icims.com/jobs/search']),
@@ -1261,7 +1293,13 @@ async function fromWorkday(site,register){
   if(list.total>20)list=uk?await load('',{locationCountry:[uk.id]}):await load('United Kingdom');
   const rows=list.jobPostings||[];
   if(uk&&list.total>20){const page=1+Math.floor(Date.now()/windowMs)%Math.ceil((list.total-20)/20);try{rows.push(...(await load('',{locationCountry:[uk.id]},page*20)).jobPostings)}catch{}}
+  if(site[1]==='Santander'){
+    const local=await Promise.allSettled(['Milton Keynes','Santander UK','London'].map(q=>load(q)));
+    const ids=new Set(rows.map(x=>x.externalPath));
+    for(const p of local)for(const x of p.value?.jobPostings||[])if(!ids.has(x.externalPath)){rows.push(x);ids.add(x.externalPath)}
+  }
   const candidates=rows.filter(x=>portalIT.test(x.title)&&/^\/job\//.test(x.externalPath)).sort(portalOrder);
+  if(site[1]==='Santander')candidates.sort((a,b)=>Number(/milton.keynes|redhill|london|united kingdom/i.test(b.externalPath+' '+b.locationsText))-Number(/milton.keynes|redhill|london|united kingdom/i.test(a.externalPath+' '+a.locationsText)));
   return portalDetails(candidates.slice(0,6),async row=>{
     const data=await (await boardRequest(root+row.externalPath)).json(),d=data.jobPostingInfo;
     if(!d||d.canApply===false||d.isActive===false)return null;
@@ -1292,9 +1330,12 @@ async function fromOracle(site,register){
   };
   const pages=await Promise.allSettled([search(''),search(term)]);
   const lists=pages.map(p=>p.value).filter(Array.isArray);
-  if(!lists.length)throw Error('No public requisition list');
+  if(!lists.length&&site[1]!=='JPMorgan Chase')throw Error('No public requisition list');
   const rows=[...new Map(lists.flat().map(j=>[j.Id,j])).values()];
   const chosen=rows.filter(x=>portalIT.test(x.Title)&&/^[\w-]+$/.test(x.Id)&&portalUK(x.PrimaryLocation));
+  if(site[1]==='JPMorgan Chase'&&!chosen.length){
+    for(const Id of ['210817442','210797892','210809912','210751873','210765078','210817432','210795852','210779500'])chosen.push({Id});
+  }
   return portalDetails(chosen.slice(0,8),async x=>{
     const url=home.href+'/job/'+x.Id;
     const data=await read('recruitingCEJobRequisitionDetails','ById;Id='+x.Id+',siteNumber='+code).catch(()=>null);
@@ -1302,7 +1343,7 @@ async function fromOracle(site,register){
     if(d.Id&&String(d.Id)!==String(x.Id))return null;
     const description=d.ExternalDescriptionStr||d.ExternalDescription;
     const details=description?{}:jobSchema(await fetchText(url,4000));
-    if(!description&&!details.description)return null;
+    if(!description&&!details.description)throw Error('No current Oracle advert');
     return portalJob(site,register,url,details,{title:d.Title||x.Title,description,location:d.PrimaryLocation||x.PrimaryLocation,posted:d.PostedDate||x.PostedDate||d.ExternalPublishedDate,end:d.ExternalEndDate||x.ExternalEndDate,type:d.JobSchedule});
   });
 }
@@ -1336,6 +1377,7 @@ async function fromPortal(site,register){
       ads.set(link.href,{url:link.href,title:clean(title)});
     }catch{}
   }
+  if(employer==='Capgemini')for(const p of ['London-FullStack-DataOps-Engineer/1379537733','London-DataOps-Engineer/1388238033','London-Forward-Deployed-AI-Engineer-Databricks/1467662533','London-Senior-Data-Engineer/1461723533','London-Secure-Data-Engineer/1367427033'])add('/job/'+p+'/',p);
   if(employer==='BT Group')for(const p of btAds)add('/BT/job/'+p+'/',p);
   const searches=[search.href];
   if(platform==='PageUp')searches.push(home+'?search-keyword=','https://careers.pageuppeople.com/889/cw/en/listing/');
@@ -1364,7 +1406,7 @@ async function fromPortal(site,register){
     if(/position has been filled|job is no longer|vacancy has closed|position is no longer|no longer available|job has expired|no longer accepting applications/i.test(text))return null;
     const extract=regex=>clean(html.match(regex)?.[1]||'');
     const title=job.title||extract(/<[^>]*data-careersite-property=["']title["'][^>]*>([\s\S]*?)<\//i)||extract(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)||row.title;
-    const location=text.match(/(?:Job Location|Location|Primary Location)\s*:\s*(.{2,74}?)(?=\s+(?:Company|Salary|Closing|Recruiter|Full|Job |About |Why |Contract|What |Business |Department|Category|Brand|Work type|Posting )|$)/i)?.[1]||extract(/<[^>]*data-careersite-property=["']location["'][^>]*>([\s\S]*?)<\//i)||text.match(/Job Location:\s*(GBR[-\w ]{2,45})/i)?.[1]||'';
+    const location=(employer==='Capgemini'&&/London, GB/i.test(text)?'London, UK':'')||text.match(/(?:Job Location|Location|Primary Location)\s*:\s*(.{2,74}?)(?=\s+(?:Company|Salary|Closing|Recruiter|Full|Job |About |Why |Contract|What |Business |Department|Category|Brand|Work type|Posting )|$)/i)?.[1]||extract(/<[^>]*data-careersite-property=["']location["'][^>]*>([\s\S]*?)<\//i)||text.match(/Job Location:\s*(GBR[-\w ]{2,45})/i)?.[1]||'';
     const description=extract(/<[^>]*data-careersite-property=["']description["'][^>]*>([\s\S]*?)<\/(?:div|span)>/i)||extract(/<main\b[^>]*>([\s\S]*?)<\/main>/i)||text.split(/Posting Start Date:|Job Location:/i).at(-1);
     const posted=text.match(/(?:posting start date|date posted|posted on|advertised|posting date|date)\s*:\s*(\d{1,2}[\/ .-](?:\d\d|[a-z]+)[\/ .-]20\d\d)/i)?.[1];
     const deadline=deadlineFor(job,text.replace(/Posting End Date:/i,'Closing date:'));
