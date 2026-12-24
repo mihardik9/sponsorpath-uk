@@ -11,7 +11,7 @@ const reviewedBoards=[
  ['lever','nominal','Nominal','tech','',/graduate software engineer/i],
  ['lever','prima','Prima','finance','',/quantitative analyst/i],
  ['smart','RadiusLimited','Radius','tech','',/graduate c# developer/i]
-].map(([kind,board,employer,sector,legal,initial])=>({kind,board,employer,sector,initial,agency:false,legalNames:legal?[legal,legal.replace('Limited','Ltd')]:[],eu:board==='prima',careerUrl:'https://'+(kind==='ashby'?'jobs.ashbyhq.com':kind==='smart'?'careers.smartrecruiters.com':board==='prima'?'jobs.eu.lever.co':'jobs.lever.co')+'/'+board}));
+].map(([kind,board,employer,sector,legal,initial])=>({kind,board,employer,sector,initial:kind==='lever'?undefined:initial,agency:false,legalNames:legal?[legal,legal.replace('Limited','Ltd')]:[],eu:board==='prima',careerUrl:'https://'+(kind==='ashby'?'jobs.ashbyhq.com':kind==='smart'?'careers.smartrecruiters.com':board==='prima'?'jobs.eu.lever.co':'jobs.lever.co')+'/'+board}));
 const reviewedPages=[
  ['Belfast Health and Social Care Trust','health','HSCNI','BHSCT - Data Analyst - Band 4','Belfast, Northern Ireland','https://jobs.hscni.net/Job/51792/bhsct--data-analyst--band-4','2026-12-21','2027-01-05T16:30:00','Temporary data analyst position in Unscheduled & Acute Care at Royal Victoria Hospital, Belfast. Reference 56064526.','£27,485 – £30,162',/56064526/],
  ['Belfast Health and Social Care Trust','health','HSCNI','BHSCT Data Validation Officer/MDT Co-ordinator Band 4','Belfast, Northern Ireland','https://jobs.hscni.net/Job/49446/bhsct-data-validation-officermdt-coordinator-band-4','2026-12-16','2026-12-30T16:30:00','Permanent data validation and multidisciplinary team coordination role at the Tower Block in Belfast. Reference 55936459.','£27,485 – £30,162',/55936459/],
@@ -65,7 +65,7 @@ async function reviewedJob(row,sponsors){
 }
 function mergeDirect(existing,extra){
  const key=j=>[j.employer,j.title,j.location.split(',')[0]].map(leadKey).join('|');
- const canonical=j=>j.applyUrl.split(/[?#]/)[0].replace(/\/apply\/?$|\/$/i,'').toLowerCase();
+ const canonical=j=>j.platform==='Oracle Taleo'?j.applyUrl:j.applyUrl.split(/[?#]/)[0].replace(/\/apply\/?$|\/$/i,'').toLowerCase();
  const seen=new Set(existing.flatMap(j=>[canonical(j),key(j)]));
  for(const j of extra){if(seen.has(canonical(j))||seen.has(key(j)))continue;seen.add(canonical(j));seen.add(key(j));existing.push(j)}
  return existing;
@@ -138,6 +138,13 @@ const SOURCES = [
     ["ashby","iwoca.co.uk","iwoca","iwoca Limited"],
     ["ashby","GoHenry","GoHenry","GoHenry Limited"],
     ["ashby","perplexity","Perplexity","Perplexity AI UK Limited"],
+    ["lever","intropic","Intropic","Intropic Limited"],
+    ["lever","wintermute-trading","Wintermute","Wintermute Trading Limited"],
+    ["lever","wisdomtree-2","WisdomTree","WisdomTree UK Limited"],
+    ["lever","ion","ION","ION"],
+    ["lever","binance","Binance","Binance"],
+    ["lever","margo-group","Margo","Margo"],
+    ["lever","octoenergy","Octopus Energy Group","Octopus Energy Group"],
     ["lever","zopa","Zopa","Zopa Bank Limited"],
     ["lever","moonpay","MoonPay","MoonPay (UK) Limited"],
     ["lever","kpler","Kpler","Kpler Ltd"],
@@ -855,7 +862,7 @@ function postingWindow(now=Date.now()){
  if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
-const cacheKey='sponsorpath-jobs-deadlines-1';
+const cacheKey='sponsorpath-jobs-portals-1';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -955,6 +962,16 @@ async function discover(sponsors){
     .filter(s=>s.discovered==='register'&&sponsors.has(normaliseName(s.employer))&&(slot-s.slot)*windowMs<7*86400000);
   const start=(previous?.cursor||0)%Math.max(1,pool.length);
   const sample=pool.slice(start,start+batch);
+    // Look for public Lever boards alongside Greenhouse. Require the registered company name in the advert.
+  const leverChecks=Promise.allSettled(sample.slice(0,6).map(async ([board,name])=>{
+    if(known.has('lever:'+board))return;
+    const response=await fetch('https://api.lever.co/v0/postings/'+board+'?mode=json&limit=10',{redirect:'error',signal:AbortSignal.timeout(2300)});
+    if(!response.ok)return;
+    const rows=await response.json();
+    const legal=x=>' '+normaliseName(clean(x)).replace(/\blimited\b/g,'ltd')+' ';
+    if(!Array.isArray(rows)||!rows.some(j=>legal(j.descriptionPlain||j.description||'').includes(legal(name))))return;
+    add({kind:'lever',board,employer:name,legalNames:[name],careerUrl:'https://jobs.lever.co/'+board,agency:false,discovered:'register',requireEntity:true,slot});
+  }));
   const stop=Date.now()+4800;
   let checked=0,visited=0;
   for(let i=0;i<sample.length&&Date.now()<stop;i+=4){
@@ -976,6 +993,7 @@ async function discover(sponsors){
     }));
   }
   for(const result of await pages)add(result.value);
+  await leverChecks;
   prior.forEach(add);
   const result={slot,windowMs,cursor:pool.length?(start+visited)%pool.length:previous?.cursor||0,checked,pages:companyPages.length,sources:found.slice(0,40)};
   if(sponsors.size&&store)try{await store.set(key,result,{ttl:604800})}catch{}
@@ -1015,8 +1033,193 @@ async function markRecentActivity(outcomes){
     if(store)await store.set(key,gzipSync(JSON.stringify(state)).toString('base64'),{ttl:604800});
   }catch{console.warn('First-seen history unavailable')}
 }
+// Public, employer-specific career sites. Never accept an arbitrary host from a request.
+const enterpriseBoards=[
+  ...[
+    ['lbg.wd3','LBG_Careers','Lloyds Banking Group','finance'],['lseg.wd3','Careers','LSEG','finance'],
+    ['hastingsdirect.wd3','External_Careers','Hastings Direct','finance'],['ceh.wd3','ceh_careers','UK Centre for Ecology & Hydrology','public'],
+    ['hl.wd1','Corporate','Hargreaves Lansdown','finance'],['mufgub.wd3','mufg-careers','MUFG','finance'],
+    ['santander.wd3','SantanderCareers','Santander','finance'],['ing.wd3','ICSGBLCOR','ING','finance'],
+    ['gresearch.wd103','G-Research','G-Research','finance'],['ig.wd103','ext_ig','IG Group','finance'],
+    ['rsmuk.wd103','RSM','RSM UK','consulting'],['aveva.wd3','AVEVA_careers','AVEVA','tech'],
+    ['boeing.wd1','EXTERNAL_CAREERS','Boeing','engineering'],['pg.wd5','1000','Procter & Gamble','retail'],
+    ['ncratleos.wd1','ext_intern_EMEA','NCR Atleos','tech'],['issgovernance.wd1','ISScareers','ISS Governance','finance'],
+    ['saabgroup.wd116','Saab_careers','Saab','engineering']
+  ].map(([host,board,name,sector])=>['Workday',name,sector,'https://'+host+'.myworkdayjobs.com/'+board]),
+  ...[
+    ['jpmc.fa','CX_1001','JPMorgan Chase','finance'],['ejqe.fa.em2','CX_1','Canon','tech'],
+    ['hccz.fa.em3','CX_2','Pearson','education'],['fa-euup-saasfaprod1.fa.ocs','CX_1','ITV','media'],
+    ['fa-evad-saasfaprod1.fa.ocs','ef','EF / Hult','education'],['fa-ertb-saasfaprod1.fa.ocs','CX_2001','Photon','tech'],
+    ['geduglobal-iabmbn.fa.ocs','GEDU','GEDU','education'],['hdga.fa.em3','lucygroup','Lucy Group','engineering']
+  ].map(([host,site,name,sector])=>['Oracle Cloud HCM',name,sector,'https://'+host+'.oraclecloud.com/hcmUI/CandidateExperience/en/sites/'+site]),
+  ['SAP SuccessFactors','BT Group','tech','https://jobs.bt.com/BT/search/','British Telecommunications plc'],
+  ['SAP SuccessFactors','Capgemini','consulting','https://jobs.capgemini.com/search/','Capgemini UK plc'],
+  ['SAP SuccessFactors','EY','consulting','https://careers.ey.com/ey/search/','Ernst & Young LLP'],
+  ['SAP SuccessFactors','HSBC','finance','https://apply.careers.hsbc.com/search/'],
+  ...[['kingfisher2','Kingfisher'],['bandq','B&Q'],['odgers','Odgers'],['consilio','Consilio'],['rws','RWS'],['changegrowlive','Change Grow Live'],['uk-merlinentertainments','Merlin Entertainments']].map(([key,name])=>['iCIMS',name,'other','https://careers-'+key+'.icims.com/jobs/search']),
+  ['iCIMS','URBN','retail','https://homeoffice-eu-urbn.icims.com/jobs/search'],
+  ['Oracle Taleo','easyJet','travel','https://easyjet.taleo.net/careersection/2/jobsearch.ftl'],
+  ['Oracle Taleo','BAE Systems','engineering','https://baesystems.taleo.net/careersection/bae_external_mobile/jobsearch.ftl'],
+  ['Oracle Taleo','UnitedHealth Group','health','https://uhg.taleo.net/careersection/10640/jobsearch.ftl'],
+  ['PageUp','Flight Centre','travel','https://careers.pageuppeople.com/889/cw/en/search/'],
+  ['Avature','Bloomberg','finance','https://careers.bloomberg.com/careers/SearchJobs'],
+  ['Avature','Macquarie','finance','https://careers.macquarie.com/en_US/careers/SearchJobs']
+];
+
+const portalIT=/analyst|analytics|informatics|data|developer|software|devops|platform engineer|architect|technolog|cloud|cyber|systems? engineer|security engineer|machine learning|business intelligence|IT support|Power BI|QA engineer|programmer|full.stack|front.end|back.end|site reliability|test engineer|digital|SAP |Python|Java |graduate engineer/i;
+const portalUK=s=>/\b(?:United Kingdom|Great Britain|GBR?|UK|England|Scotland|Wales|Northern Ireland)\b/i.test(s)||(!/\b(?:USA|Canada|Ontario|Australia|MA|TX|US|India|Ireland|Singapore|France|Germany|Poland|Spain|Romania|China|Philippines)\b/i.test(s)&&inUk(s));
+const portalOrder=(a,b)=>Number(/data analyst|graduate|junior|early career|apprentice|entry.level|intern\b/i.test(b.title))-Number(/data analyst|graduate|junior|early career|apprentice|entry.level|intern\b/i.test(a.title));
+function jobSchema(html){
+  for(const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)){
+    try{const root=JSON.parse(m[1]);const job=[].concat(root['@graph']||root).find(j=>[].concat(j?.['@type']).includes('JobPosting'));if(job)return job}catch{}
+  }
+  return {};
+}
+function portalJob(site,register,url,job,fallback={}){
+  const [platform,employer,sector,home,legal]=site;
+  const u=new URL(url);
+  if(u.origin!==new URL(home).origin||u.username||u.password)return null;
+  const title=clean(job.title||fallback.title||''),description=clean(clean(job.description||fallback.description||''));
+  if(!portalIT.test(title)||description.length<60||/this (?:job|vacancy|position) (?:is (?:no longer available|closed)|has (?:expired|closed))|no longer accepting applications/i.test(description))return null;
+  const places=[].concat(job.jobLocation||[]).map(x=>{
+    const a=x?.address||x||{},country=a.addressCountry?.name||a.addressCountry||'';
+    if(country&&!/^(?:GBR?|United Kingdom|UK|Great Britain|England|Scotland|Wales|Northern Ireland)$/i.test(country))return '';
+    return [a.addressLocality,a.addressRegion,/^GBR?$/i.test(country)?'UK':country].filter(Boolean).join(', ');
+  });
+  let location=clean(places.find(portalUK)||(!places.length&&fallback.location)||'');
+  if(!portalUK(location))return null;
+  if(!inUk(location))location+=', UK';
+  const entity=job.hiringOrganization?.name||fallback.entity||'';
+  const names=[legal,entity,employer].filter(Boolean);
+  const source={kind:'reviewed',board:u.hostname,careerUrl:url,employer,sector,agency:false,legalNames:names};
+  const sponsor=findSponsor(source,register);
+  const j=baseJob(source,sponsor,job,{id:url,url,title,location,description,publishedAt:job.datePosted||fallback.posted||null,updatedAt:job.dateModified||null,type:[].concat(job.employmentType||fallback.type||'').join(' ').replace(/_/g,' ')});
+  if(!j||j.evidence==='no')return null;
+  if(fallback.end)j.closing=[j.closing,parseDeadline(fallback.end)].filter(Boolean).sort()[0]||null;
+  return {...j,platform,sourceUrl:home,groupBoard:!sponsor&&!legal&&!entity};
+}
+async function boardRequest(url,options={}){
+  const r=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(4400)});
+  if(!r.ok)throw Error('Career board HTTP '+r.status);
+  return r;
+}
+async function fromWorkday(site,register){
+  const home=new URL(site[3]);const root=home.origin+'/wday/cxs/'+home.hostname.split('.')[0]+home.pathname;
+  const load=async(searchText,appliedFacets={},offset=0)=>(await boardRequest(root+'/jobs',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({appliedFacets,limit:20,offset,searchText})})).json();
+  let list=await load('');
+  const facets=(list.facets||[]).flatMap(f=>[f,...(f.values||[])]);
+  const country=facets.find(f=>f.facetParameter==='locationCountry');
+  const uk=country?.values?.find(v=>/United Kingdom/i.test(v.descriptor));
+  if(list.total>20)list=uk?await load('',{locationCountry:[uk.id]}):await load('United Kingdom');
+  const rows=list.jobPostings||[];
+  if(uk&&list.total>20){const page=1+Math.floor(Date.now()/windowMs)%Math.ceil((list.total-20)/20);try{rows.push(...(await load('',{locationCountry:[uk.id]},page*20)).jobPostings)}catch{}}
+  const candidates=rows.filter(x=>portalIT.test(x.title)&&/^\/job\//.test(x.externalPath)).sort(portalOrder);
+  return portalDetails(candidates.slice(0,6),async row=>{
+    const data=await (await boardRequest(root+row.externalPath)).json(),d=data.jobPostingInfo;
+    if(!d||d.canApply===false||d.isActive===false)return null;
+    const location=[d.location,...(d.additionalLocations||[]),row.locationsText].filter(Boolean).find(portalUK)||d.location;
+    const countryName=d.country?.descriptor||d.country?.name;
+    if(countryName&&!/United Kingdom|Great Britain|^GBR?$/i.test(countryName)&&!d.additionalLocations?.some(portalUK))return null;
+    const loc=countryName&&/United Kingdom/i.test(countryName)?location+', UK':location;
+    const url=home.href+row.externalPath;
+    return portalJob(site,register,url,{}, {title:d.title,location:loc,description:d.jobDescription,posted:d.startDate,end:d.endDate,type:d.timeType});
+  });
+}
+async function portalDetails(rows,one){
+  const all=await Promise.allSettled(rows.map(one));
+  if(rows.length&&all.every(x=>x.status==='rejected'))throw Error('Advert details unavailable');
+  return all.map(x=>x.value).filter(Boolean);
+}
+async function fromOracle(site,register){
+  const home=new URL(site[3]),code=home.pathname.split('/').pop();
+  const root=home.origin+'/hcmRestApi/resources/latest/';
+  const finder='findReqs;siteNumber='+code+',facetsList=LOCATIONS;WORK_LOCATIONS;TITLES;CATEGORIES,keyword=United Kingdom,limit=50,offset=0,sortBy=POSTING_DATES_DESC';
+  const payload=await (await boardRequest(root+'recruitingCEJobRequisitions?onlyData=true&expand=requisitionList&finder='+encodeURIComponent(finder),{headers:{'Accept-Language':'en'}})).json();
+  const rows=payload.items?.[0]?.requisitionList;
+  if(!Array.isArray(rows))throw Error('No public requisition list');
+  return portalDetails(rows.filter(x=>portalIT.test(x.Title)&&/^[\w-]+$/.test(x.Id)&&portalUK(x.PrimaryLocation)).slice(0,6),async x=>{
+    const url=home.href+'/job/'+x.Id;
+    const data=await (await boardRequest(root+'recruitingCEJobRequisitionDetails?onlyData=true&finder='+encodeURIComponent('ById;Id='+x.Id+',siteNumber='+code),{headers:{'Accept-Language':'en'}})).json();
+    const d=data.items?.[0];if(!d||String(d.Id)!==String(x.Id))return null;
+    return portalJob(site,register,url,{}, {title:d.Title,description:d.ExternalDescriptionStr||d.ExternalDescription,location:d.PrimaryLocation||x.PrimaryLocation,posted:d.PostedDate||x.PostedDate,end:d.ExternalEndDate||x.ExternalEndDate,type:d.JobSchedule});
+  });
+}
+
+const portalPaths={
+  'SAP SuccessFactors':/\/job\/[^/]+\/[a-z0-9_-]+/i,
+  'Oracle Taleo':/\/jobdetail\.ftl\?[^#]*job=/i,
+  iCIMS:/\/jobs\/\d+\/[^/]+\/job/i,
+  Avature:/\/JobDetail\//i,
+  PageUp:/\/job\/\d+/i
+};
+const btAds=['London-Data-Analysis-%26-Insight-Specialist-E1-8EP/65553-en_GB','London-MLOps-Engineering-Specialist-E1-8EP/65962-en_GB','Cyber-Threat-Intelligence-Analyst/65914-en_GB','Financial-Control-Analyst/65362-en_GB','Contract-Assurance-Analyst/65067-en_GB'];
+async function fromPortal(site,register){
+  const [platform,employer,,home]=site;
+  const url=new URL(home),search=new URL(home),paths=portalPaths[platform];
+  const term=['analyst','data','engineer','developer'][Math.floor(Date.now()/windowMs)%4];
+  if(platform==='SAP SuccessFactors')search.search=new URLSearchParams({q:term,locationsearch:'United Kingdom'});
+  if(platform==='iCIMS')search.search=new URLSearchParams({ss:'1',searchKeyword:term,in_iframe:'1'});
+  if(platform==='PageUp')search.search=new URLSearchParams({'search-keyword':term,location:'United Kingdom'});
+  if(platform==='Avature')search.search=new URLSearchParams({search:term});
+  const ads=new Map();
+  function add(href,title){
+    try{
+      const link=new URL(href.replace(/&amp;/g,'&'),url);
+      if(link.origin!==url.origin||link.username||link.password||!paths.test(link.pathname+link.search))return;
+      link.hash='';
+      if(platform==='Oracle Taleo'){
+        const ref=link.searchParams.get('job');if(!ref||!/^[\w-]+$/.test(ref))return;
+        link.search='?job='+ref+'&lang=en';
+      }else link.search='';
+      ads.set(link.href,{url:link.href,title:clean(title)});
+    }catch{}
+  }
+  if(employer==='BT Group')for(const p of btAds)add('/BT/job/'+p+'/',p);
+  const listing=await fetchText(search.href,5000).catch(()=>'');
+  for(const m of listing.matchAll(/<a\b[^>]*?\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi))add(m[1],m[2]);
+  if(!ads.size)throw Error('No readable public vacancy links');
+  const priority=x=>Number(portalIT.test(x.title+' '+x.url))+Number(portalUK(x.title+' '+x.url.replace(/-/g,' ')));
+  const picks=[...ads.values()].sort((a,b)=>priority(b)-priority(a)||portalOrder(a,b));
+  return portalDetails(picks.slice(0,employer==='BT Group'?10:5),async row=>{
+    const r=await fetch(row.url,{signal:AbortSignal.timeout(5100)});
+    if(!r.ok||new URL(r.url).origin!==url.origin||!paths.test(r.url))return null;
+    const html=await r.text(),job=jobSchema(html),text=clean(html);
+    if(/position has been filled|job is no longer|vacancy has closed|position is no longer|no longer available|job has expired|no longer accepting applications/i.test(text))return null;
+    const extract=regex=>clean(html.match(regex)?.[1]||'');
+    const title=job.title||extract(/<[^>]*data-careersite-property=["']title["'][^>]*>([\s\S]*?)<\//i)||extract(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)||row.title;
+    const location=text.match(/(?:Job Location|Location|Primary Location)\s*:\s*(.{2,74}?)(?=\s+(?:Company|Salary|Closing|Recruiter|Full|Job |About |Why |Contract|What |Business |Department|Category|Brand|Work type|Posting )|$)/i)?.[1]||extract(/<[^>]*data-careersite-property=["']location["'][^>]*>([\s\S]*?)<\//i)||text.match(/Job Location:\s*(GBR[-\w ]{2,45})/i)?.[1]||'';
+    const description=extract(/<[^>]*data-careersite-property=["']description["'][^>]*>([\s\S]*?)<\/(?:div|span)>/i)||extract(/<main\b[^>]*>([\s\S]*?)<\/main>/i)||text.split(/Posting Start Date:|Job Location:/i).at(-1);
+    const posted=text.match(/(?:posting start date|date posted|posted on|advertised|posting date|date)\s*:\s*(\d{1,2}[\/ .-](?:\d\d|[a-z]+)[\/ .-]20\d\d)/i)?.[1];
+    const deadline=deadlineFor(job,text.replace(/Posting End Date:/i,'Closing date:'));
+    if(!job.description&&!/apply (now|online|for this|here)|apply today/i.test(text))return null;
+    return portalJob(site,register,row.url,job,{title,location,description,posted:parseDeadline(posted)?.slice(0,10),end:deadline});
+  });
+}
+async function publicPortals(register){
+  // Interleave platforms so that a slow site cannot prevent another portal from running.
+  const byPlatform=new Map();
+  for(const site of enterpriseBoards){if(!byPlatform.has(site[0]))byPlatform.set(site[0],[]);byPlatform.get(site[0]).push(site)}
+  const work=[],out=[];
+  while(work.length<enterpriseBoards.length)for(const group of byPlatform.values())if(group.length)work.push(group.shift());
+  const started=Date.now();
+  async function worker(){
+    while(work.length&&Date.now()-started<17000){
+      const site=work.shift(),[platform,employer]=site;
+      const source={kind:platform,employer,board:site[3],portal:true};
+      try{
+        const pull=platform==='Workday'?fromWorkday:platform==='Oracle Cloud HCM'?fromOracle:fromPortal;
+        const jobs=await pull(site,register);
+        out.push({source,jobs});
+      }catch(e){out.push({source,jobs:[],error:e.message.slice(0,80)})}
+    }
+  }
+  await Promise.all(Array.from({length:12},worker));
+  return out;
+}
+
 async function collect(){
     const register = await getRegister().catch(()=>({sponsors:new Map(),unavailable:true}));
+    const portalResults=publicPortals(register.sponsors).catch(()=>[]);
     const nhs=trusts(register.sponsors).catch(e=>({jobs:[],stats:{errors:[e.message]}}));
     const extra=discover(register.sponsors).catch(()=>({sources:[],checked:0,pages:0}));
     const sources=[...SOURCES,{kind:"public",employer:"Jobs Go Public"}];
@@ -1027,7 +1230,8 @@ async function collect(){
         const checked=checkedPublicJobs(register.sponsors).filter(j=>j.publishedAt);
         try{return {source,jobs:[...checked,...await publicJobs(register.sponsors)]}}catch(error){return {source,jobs:checked,error:'Using reviewed listings only. '+error.message}}
       }
-      const sponsor = source.agency?null:findSponsor(source, register.sponsors);
+      if(source.kind==='lever'&&['octoenergy','binance','ion','margo-group'].includes(source.board))source.group=true;
+      const sponsor = source.agency||source.group?null:findSponsor(source, register.sponsors);
       try { return { source, jobs: await pullSource(source, sponsor), error: null }; }
       catch (error) { return { source, jobs: [], error: error.message || "Source unavailable" }; }
     }));
@@ -1040,6 +1244,13 @@ async function collect(){
     }));
     const outcomes=await regular;
     sources.push(...discovery.sources);outcomes.push(...added);
+    const extended=await portalResults;
+    const portalHealth={};
+    for(const [platform] of enterpriseBoards){
+      const matching=extended.filter(o=>o.source.kind===platform);
+      portalHealth[platform]={configured:enterpriseBoards.filter(b=>b[0]===platform).length,checked:matching.length,readable:matching.filter(o=>!o.error).length};
+    }
+    outcomes.push(...extended);
     const trust=await nhs;
     const recent=postingWindow();
     await markRecentActivity(outcomes);
@@ -1052,20 +1263,21 @@ async function collect(){
       additions.push(...o.jobs);
     }
     const jobs=mergeDirect(trust.jobs.filter(recent).concat(outcomes.filter(o=>!o.source.initial).flatMap(o=>o.jobs)),additions);
-    const unique = [...new Map(jobs.map((job) => [job.applyUrl.split(/[?#]/)[0].replace(/\/$/,''), job])).values()]
+    const unique = [...new Map(jobs.map((job) => [job.platform==='Oracle Taleo'?job.applyUrl:job.applyUrl.split(/[?#]/)[0].replace(/\/$/,''), job])).values()]
       .sort((a, b) => (b.publishedAt || b.updatedAt || "").localeCompare(a.publishedAt || a.updatedAt || ""));
     const issues = outcomes.filter((item) => item.error).map((item) => ({
       source: item.source.employer,
       message: item.error,
     }));
     return {
+      portalHealth,
       discovery:{checked:discovery.checked,pages:discovery.pages,boards:added.length},
       registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,2300),
       feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]).concat([...new Set(checkedPages.map(j=>j.employer))].map(name=>[name,'reviewed',checkedPages.filter(j=>j.employer===name).length,null])),
       checkedAt: new Date().toISOString(),
       registerSource: REGISTER_PAGE,
       sourceCount: sources.length,
-      healthySourceCount: outcomes.filter((item) => !item.error).length,
+      healthySourceCount: outcomes.filter((item) => !item.source.portal&&!item.error).length,
       issues,
     };
 }
