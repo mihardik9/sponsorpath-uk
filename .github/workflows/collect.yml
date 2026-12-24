@@ -15,7 +15,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
       - name: Restore previous private database
         env:
@@ -35,7 +35,7 @@ jobs:
       - name: Refresh production feeds and reconcile vacancies
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 45 https://sponsorpath-uk.vercel.app/api/jobs -o feed.json
+          curl --fail --silent --show-error --retry 2 --retry-all-errors --retry-delay 2 --retry-max-time 75 --max-time 45 https://sponsorpath-uk.vercel.app/api/jobs -o feed.json
           python3 - <<'PY'
           import datetime as dt, os, sqlite3, json, urllib.parse, collections
           from zoneinfo import ZoneInfo
@@ -43,7 +43,10 @@ jobs:
           stamp=f['checkedAt']
           now=dt.datetime.now(dt.timezone.utc)
           uk=now.astimezone(ZoneInfo('Europe/London')).strftime('%Y-%m-%dT%H:%M:%S')
-          assert -120 < (now-dt.datetime.fromisoformat(stamp.replace('Z','+00:00'))).total_seconds() < 10800, 'Feed timestamp stale'
+          age=(now-dt.datetime.fromisoformat(stamp.replace('Z','+00:00'))).total_seconds()
+          assert -120 < age < 5400, 'Feed timestamp stale (over 90 minutes)'
+          assert f.get('snapshot')!='fallback', 'Production returned fallback, retry on next schedule without replacing history'
+          assert f.get('registerAvailable'), 'Sponsor register unavailable; preserve last good history'
           assert f['sourceCount'] and f['healthySourceCount'] >= .75*f['sourceCount'] and len(f['jobs'])>100, 'Coverage too low to replace last good database'
           db=sqlite3.connect('jobs.sqlite')
           db.executescript('''
@@ -56,6 +59,9 @@ jobs:
           last=db.execute('SELECT max(at) FROM checks').fetchone()[0]
           if last and stamp<last: raise ValueError('Out of order snapshot')
           bad={i['source'] for i in f['issues']}
+          sampled=set(f.get('sampledSources',[]))
+          gap=(dt.datetime.fromisoformat(stamp.replace('Z','+00:00'))-dt.datetime.fromisoformat(last.replace('Z','+00:00'))).total_seconds()/60 if last else 0
+          if gap>75: print(f'::warning::Collection snapshot gap was {gap:.0f} minutes; GitHub schedule may have been delayed.')
           first_seen=collections.Counter(); counts=collections.Counter(); seen=set(); evidence=collections.Counter()
           def expired(j):
               return bool((j.get('closing') and j['closing']<=uk) or (j.get('reviewUntil') and dt.datetime.fromisoformat(j['reviewUntil'].replace('Z','+00:00'))<=now))
@@ -84,7 +90,7 @@ jobs:
               if key in seen or stamp==last: continue
               j=json.loads(raw)
               if expired(j): new='expired'
-              elif org in bad or j['platform'] in bad or len(f['jobs'])>=2300: new='unverified'
+              elif org in bad or org in sampled or j['platform'] in bad or j['platform'] in ('NHS trusts','Jobs Go Public') or f.get('truncated',len(f['jobs'])>=2300): new='unverified'
               else:
                   miss+=1; new='missing' if miss<2 else 'absent twice'
               counts[new]+=1
@@ -108,6 +114,8 @@ jobs:
               print('\nHistory includes',totals[0],'vacancies from',totals[2],'employers. Previous snapshot', last or 'none',file=s)
               print('\nDiscovery checked',f.get('discovery',{}).get('checked',0),'register candidates. Validated',sum(discovery.values()),'direct application URLs from',len(discovery),'employer boards.',file=s)
               print('\nSources requiring review', ', '.join(sorted(bad)) or 'None',file=s)
+              print('\nSnapshot age',round(age/60,1),'minutes; gap from previous',round(gap,1),'minutes.',file=s)
+              print('\nSampled or time-bounded sources:',len(sampled),'; output truncated:',f.get('truncated',False),file=s)
               print('\nMissing from a sample does not prove closure. Reviewed adverts keep their original review dates.',file=s)
               watch=f.get('watchlist',[])
               if watch:
