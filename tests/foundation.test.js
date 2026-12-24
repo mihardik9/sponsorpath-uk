@@ -79,3 +79,10 @@ test('bounded source scheduler preserves result order and concurrency',async()=>
   const result=await w.boundedMap([1,2,3,4,5],2,async x=>{active++;peak=Math.max(active,peak);await new Promise(r=>setTimeout(r,5));active--;return x*2;});
   assert.deepEqual(result,[2,4,6,8,10]);assert.equal(peak,2);
 });
+test('Amazon accepts same-ID official redirect and normalizes posted date',()=>{
+  assert.equal(w.amazonDetailUrl('https://atoz.amazon/en-us/jobs/job/10635077#origurl=anything','10635077'),true);
+  assert.equal(w.amazonDetailUrl('https://atoz.amazon/en-gb/jobs/job/999','10635077'),false);
+  assert.equal(w.amazonDetailUrl('https://example.com/en-us/jobs/job/10635077','10635077'),false);
+  assert.equal(w.amazonPosted('December 22, 2026'),'2026-12-22');
+  assert.equal(w.amazonPosted('yesterday'),null);
+});
