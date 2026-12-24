@@ -489,13 +489,13 @@ async function pullSource(source, sponsor) {
     const first=responses.at(-1)?.value;
     const pages=responses.map(r=>({value:r.value?.content}));
     if(first?.totalFound>100){
-      const extra=await Promise.allSettled(rotatingPages(Math.ceil(first.totalFound/100),3).map(async n=>(await read("",n*100)).content));
+      const extra=await Promise.allSettled(rotatingPages(Math.ceil(first.totalFound/100),1).map(async n=>(await read("",n*100)).content));
       pages.push(...extra);
     }
     if(pages.every(x=>!x.value))throw Error("Board unavailable");
     const entries=[...new Map(pages.flatMap(x=>x.value||[]).map(j=>[j.id,j])).values()];
     const picks=entries.filter(j=>j.location?.country?.toLowerCase()==="gb").sort((a,b)=>Number(/data analyst|insight analyst|BI analyst/i.test(b.name))-Number(/data analyst|insight analyst|BI analyst/i.test(a.name))||Number(tech.test(b.name))-Number(tech.test(a.name))||Number(level(b.name,"")==="Entry route")-Number(level(a.name,"")==="Entry route")||(b.releasedDate||'').localeCompare(a.releasedDate||''));
-    const selected=rotatingDetails(picks,30);
+    const selected=rotatingDetails(picks,22);
     const results=await Promise.allSettled(selected.map(async j=>{
       const d=JSON.parse(await fetchText(root+"/"+encodeURIComponent(j.id),5500));
       const description=Object.values(d.jobAd?.sections||{}).map(x=>x?.text).join(" ");
@@ -851,8 +851,13 @@ async function publicJobs(sponsors){
   const host='https://www.jobsgopublic.com';
   const seeds=new Map(publicReview.map(j=>[new URL(j.applyUrl).pathname,j]));
   seeds.set('/job/digital-analyst-137299',{title:'Digital Analyst',employer:'Belfast City Council',location:'Belfast'});
-  const pages=await Promise.allSettled([1,2,3,4].map(n=>fetchText(host+'/jobs/it'+(n===1?'':'?page='+n),4000)));
-  const paths=new Set(pages.flatMap(p=>p.status==='fulfilled'?publicJobPaths(p.value):[]));
+  const first=await fetchText(host+'/jobs/it',4000).catch(()=>'');
+  const paths=new Set(publicJobPaths(first));
+  const directoryReadable=paths.size>0;
+  if(directoryReadable){
+    const pages=await Promise.allSettled([2,3,4].map(n=>fetchText(host+'/jobs/it?page='+n,4000)));
+    for(const page of pages)if(page.status==='fulfilled')for(const path of publicJobPaths(page.value))paths.add(path);
+  }
   // The directory is only a discovery mechanism: verify the official advert, even in fallback.
   for(const path of seeds.keys())paths.add(path);
   const jobs=[];let parsed=0,read=0;
@@ -884,7 +889,11 @@ async function publicJobs(sponsors){
       publishedAt,updatedAt:j.dateModified||null,closing});
   }
   const queue=rotatingDetails([...paths],42);
-  for(let i=0;i<queue.length;i+=14)await Promise.allSettled(queue.slice(i,i+14).map(detail));
+  if(!directoryReadable){
+    // Do not hammer a blocked provider. One original advert probe determines whether detail pages work.
+    try{await detail(queue.shift())}catch(e){throw Error('Directory unavailable; live advert probe failed: '+e.message)}
+  }
+  for(let i=0;i<queue.length;i+=8)await Promise.allSettled(queue.slice(i,i+8).map(detail));
   if(!jobs.length)throw Error('IT links '+paths.size+', read '+read+', structured '+parsed+', open 0');
   return jobs;
 }
@@ -912,7 +921,7 @@ function postingWindow(now=Date.now()){
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
 const cacheKey='sponsorpath-uk50-v3';
-const collectorVersion='coverage-2026-12-25-v1';
+const collectorVersion='coverage-2026-12-25-v2';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -1214,7 +1223,7 @@ async function directUK(site,register){
     for(const a of html.matchAll(/href=["']([^"']*\/jobs\/job\/\d+)["'][^>]*>([\s\S]*?)<\/a>/ig))put(a[1],clean(a[2]));
   }
   if(!entries.size)throw Error('No readable IT advert links in the current search');
-  return portalDetails(rotatingDetails([...entries.values()].sort(portalOrder),16),async row=>{
+  return portalDetails(rotatingDetails([...entries.values()].sort(portalOrder),12),async row=>{
     const response=await fetch(row.url,{signal:AbortSignal.timeout(5000)});
     if(!response.ok||new URL(response.url).origin!==origin||new URL(response.url).pathname.replace(/\/$/,'')!==new URL(row.url).pathname.replace(/\/$/,''))throw Error('Advert unavailable');
     const html=await response.text(),text=clean(html),post=jobSchema(html);
@@ -1334,9 +1343,11 @@ async function fromWorkday(site,register){
   if(list.total>20)list=uk?await load('',{locationCountry:[uk.id]}):await load('United Kingdom');
   const rows=list.jobPostings||[];
   if(list.total>20){
-    const pages=Math.ceil(list.total/20), offsets=rotatingPages(pages,5);
-    const batches=await Promise.allSettled(offsets.map(n=>load(uk?'':'United Kingdom',uk?{locationCountry:[uk.id]}:{},n*20)));
-    for(const b of batches)if(b.status==='fulfilled')rows.push(...(b.value.jobPostings||[]));
+    const pages=Math.ceil(list.total/20), offsets=rotatingPages(pages,2);
+    for(const n of offsets){
+      try{rows.push(...((await load(uk?'':'United Kingdom',uk?{locationCountry:[uk.id]}:{},n*20)).jobPostings||[]))}
+      catch{break} // additional pages failing must not invalidate the first successful page
+    }
   }
   if(site[1]==='Santander'){
     const local=await Promise.allSettled(['Milton Keynes','Santander UK','London','Redhill'].map(q=>load(q)));
@@ -1345,7 +1356,7 @@ async function fromWorkday(site,register){
   }
   const candidates=[...new Map(rows.filter(x=>portalIT.test(x.title)&&/^\/job\//.test(x.externalPath)).map(x=>[x.externalPath,x])).values()].sort(portalOrder);
   if(site[1]==='Santander')candidates.sort((a,b)=>Number(/milton.keynes|redhill|london|united kingdom/i.test(b.externalPath+' '+b.locationsText))-Number(/milton.keynes|redhill|london|united kingdom/i.test(a.externalPath+' '+a.locationsText)));
-  return portalDetails(rotatingDetails(candidates,14),async row=>{
+  return portalDetails(rotatingDetails(candidates,8),async row=>{
     const data=await (await boardRequest(root+row.externalPath)).json(),d=data.jobPostingInfo;
     if(!d||d.canApply===false||d.isActive===false)return null;
     const location=[d.location,...(d.additionalLocations||[]),row.locationsText].filter(Boolean).find(portalUK)||d.location;
@@ -1398,7 +1409,7 @@ async function fromOracle(site,register){
   const rows=new Map();
   for(const page of pages)for(const j of page.value?.rows||[])rows.set(String(j.Id),j);
   const first=pages[0].value,total=first?.total||0;
-  const more=total>50?rotatingPages(Math.ceil(total/50),4):first?.rows?.length===50?[1+Math.floor(Date.now()/windowMs)%4]:[];
+  const more=total>50?rotatingPages(Math.ceil(total/50),2):first?.rows?.length===50?[1+Math.floor(Date.now()/windowMs)%4]:[];
   const extra=await Promise.allSettled(more.map(n=>search('',n*50)));
   for(const page of extra)for(const j of page.value?.rows||[])rows.set(String(j.Id),j);
   let chosen=[...rows.values()].filter(x=>portalIT.test(x.Title)&&/^\d+$/.test(String(x.Id))&&portalUK(x.PrimaryLocation||''));
@@ -1410,7 +1421,7 @@ async function fromOracle(site,register){
     for(const Id of [...new Set([...ids,'210817442','210797892','210809912','210751873','210765078','210817432','210795852','210779500','210810009','210798676'])])chosen.push({Id});
   }
   if(!chosen.length&&!pages.some(p=>Array.isArray(p.value?.rows)))throw Error('No readable public requisition list');
-  return portalDetails(rotatingDetails(chosen.map(j=>({...j,title:j.Title||''})).sort(portalOrder),16),async x=>{
+  return portalDetails(rotatingDetails(chosen.map(j=>({...j,title:j.Title||''})).sort(portalOrder),10),async x=>{
     const url=home.href+'/job/'+x.Id;
     const data=await read('recruitingCEJobRequisitionDetails','ById;Id='+x.Id+',siteNumber='+code).catch(()=>null);
     const d=data?.items?.[0]||{};
@@ -1476,7 +1487,7 @@ async function fromPortal(site,register){
   if(!ads.size)throw Error('No readable public vacancy links');
   const priority=x=>Number(portalIT.test(x.title+' '+x.url))+Number(portalUK(x.title+' '+x.url.replace(/-/g,' ')));
   const picks=[...ads.values()].sort((a,b)=>priority(b)-priority(a)||portalOrder(a,b));
-  return portalDetails(rotatingDetails(picks,employer==='BT Group'?16:10),async row=>{
+  return portalDetails(rotatingDetails(picks,employer==='BT Group'?10:6),async row=>{
     const r=await fetch(row.url+(platform==='iCIMS'?'?in_iframe=1':''),{signal:AbortSignal.timeout(5100)});
     if(!r.ok||new URL(r.url).origin!==url.origin||!paths.test(r.url))throw Error('Advert unavailable');
     const html=await r.text(),job=jobSchema(html),text=clean(html);
@@ -1503,16 +1514,19 @@ async function publicPortals(register){
   work.length=0;
   const a=rotate(priority),b=rotate(others);
   while(a.length||b.length){if(a.length)work.push(a.shift());if(a.length)work.push(a.shift());if(b.length)work.push(b.shift())}
-  const started=Date.now();
+  const started=Date.now(),active=new Map(),limits={'Workday':3,'Oracle Cloud HCM':3,'iCIMS':3};
   async function worker(){
     while(work.length&&Date.now()-started<17000){
-      const site=work.shift(),[platform,employer]=site;
+      const pos=work.findIndex(s=>(active.get(s[0])||0)<(limits[s[0]]||4));
+      if(pos<0)return;
+      const site=work.splice(pos,1)[0],[platform,employer]=site;
+      active.set(platform,(active.get(platform)||0)+1);
       const source={kind:platform,employer,board:site[3],portal:true};
       try{
         const pull=focusBoards.includes(site)?directUK:platform==='Workday'?fromWorkday:platform==='Oracle Cloud HCM'?fromOracle:fromPortal;
         const jobs=await pull(site,register);
         out.push({source,jobs});
-      }catch(e){out.push({source,jobs:[],error:e.message.slice(0,80)})}
+      }catch(e){out.push({source,jobs:[],error:e.message.slice(0,80)})}finally{active.set(platform,active.get(platform)-1)}
     }
   }
   await Promise.all(Array.from({length:12},worker));
