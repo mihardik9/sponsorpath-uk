@@ -884,7 +884,7 @@ function postingWindow(now=Date.now()){
  return j=>{
    if(j.closing&&j.closing<=currentUK)return false;
    if(!j.publishedAt){
-   if(j.closing&&/^20\d\d-\d\d-\d\dT\d\d:\d\d/.test(j.closing)&&j.evidence!=='no'&&!j.wasDated)return true;
+   if(j.closing&&/^20\d\d-\d\d-\d\dT\d\d:\d\d/.test(j.closing)&&!j.wasDated)return true;
    const ts=Date.parse(j.activityAt);
    return ['Updated','First seen','Reviewed'].includes(j.activityKind)&&ts<=now&&ts>=now-7*86400000;
  }
@@ -892,6 +892,7 @@ function postingWindow(now=Date.now()){
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
 const cacheKey='sponsorpath-uk50-v3';
+const collectorVersion='sponsorship-safe-2026-12-25';
 let inflight;
 async function refresh(){
   let previous, cache;
@@ -904,7 +905,7 @@ async function refresh(){
       const checked=Date.parse(candidate.checkedAt);
       if(candidate.jobs?.length && checked<=Date.now() && Date.now()-checked<6*3600000){
         previous=candidate;
-        if(Math.floor(checked/windowMs)===Math.floor(Date.now()/windowMs))return {...previous,snapshot:'shared'};
+        if(candidate.collectorVersion===collectorVersion&&Math.floor(checked/windowMs)===Math.floor(Date.now()/windowMs))return {...previous,snapshot:'shared'};
       }
     }
   }catch{console.warn('Snapshot read unavailable')}
@@ -1046,7 +1047,7 @@ async function markRecentActivity(outcomes){
       const dated=Boolean(j.publishedAt||known?.[2]);
       ids.set(j.id,[first,now,dated]);
       if(!j.publishedAt&&(dated||(first&&now-first>62*86400000)))j.wasDated=true;
-      if(dated||j.evidence==='no')continue;
+      if(dated)continue;
       const update=Date.parse(j.updatedAt);
       if(j.updatedAt&&!(update<=now&&now-update<=week))continue;
       if(first&&now-first>62*86400000)continue;
@@ -1281,7 +1282,7 @@ function portalJob(site,register,url,job,fallback={}){
   const source={kind:'reviewed',board:u.hostname,careerUrl:url,employer,sector,agency:false,legalNames:names};
   const sponsor=findSponsor(source,register);
   const j=baseJob(source,sponsor,job,{id:url,url,title,location,description,publishedAt:job.datePosted||fallback.posted||null,updatedAt:job.dateModified||null,type:[].concat(job.employmentType||fallback.type||'').join(' ').replace(/_/g,' ')});
-  if(!j||j.evidence==='no')return null;
+  if(!j)return null;
   if(fallback.end)j.closing=[j.closing,parseDeadline(fallback.end)].filter(Boolean).sort()[0]||null;
   return {...j,platform,sourceUrl:home,groupBoard:!sponsor&&!legal&&!entity};
 }
@@ -1497,7 +1498,9 @@ async function collect(){
       message: item.error,
     }));
     return {
-      watchlist:checkWatchlist(outcomes,trust),portalHealth,
+      collectorVersion,watchlist:checkWatchlist(outcomes,trust),portalHealth,
+      sampledSources:[...new Set([...enterpriseBoards.map(site=>site[1]),...outcomes.filter(o=>['smart','public'].includes(o.source.kind)||o.source.initial).map(o=>o.source.employer)])],
+      truncated:unique.length>2300,
       discovery:{checked:discovery.checked,pages:discovery.pages,boards:added.length},
       registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,2300),
       feeds:outcomes.map(o=>[o.source.employer,o.source.kind,o.jobs.length,o.error]).concat([...new Set(checkedPages.map(j=>j.employer))].map(name=>[name,'reviewed',checkedPages.filter(j=>j.employer===name).length,null])),
