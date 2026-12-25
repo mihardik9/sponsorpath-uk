@@ -33,9 +33,9 @@ jobs:
       - run: node --check api/jobs.js && node --test tests/foundation.test.js
   shadow:
     needs: regression
-    if: (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.SPONSORPATH_SHADOW_ENABLED == 'true')
+    if: vars.SPONSORPATH_FREE_BUDGET_CONFIRMED == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.SPONSORPATH_SHADOW_ENABLED == 'true'))
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,9 +52,28 @@ jobs:
           for id in $previous; do
             if gh run download "$id" --name sponsorpath-shadow-state --dir state; then break; fi
           done
+      - name: Start Qwen on GitHub-hosted runner
+        if: vars.SPONSORPATH_FREE_BUDGET_CONFIRMED == 'true'
+        env:
+          OLLAMA_HOST: 127.0.0.1:11434
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh -o /tmp/ollama-install.sh
+          sh /tmp/ollama-install.sh
+          ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags; then break; fi
+            sleep 1
+          done
+          timeout 180 ollama pull qwen2.5:1.5b
+          timeout 60 ollama run qwen2.5:1.5b 'Reply with OK'
       - name: Run isolated crawler; no production calls or deploy
+        if: vars.SPONSORPATH_FREE_BUDGET_CONFIRMED == 'true'
         env:
           SPONSORPATH_WORKER: '1'
+          SPONSORPATH_LLM: '1'
+          SPONSORPATH_LLM_MODEL: 'qwen2.5:1.5b'
+          SPONSORPATH_LLM_LIMIT: '3'
           SPONSORPATH_STATE_DIR: state
         run: |
           set -euo pipefail
