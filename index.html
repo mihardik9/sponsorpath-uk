@@ -171,7 +171,13 @@ html{overscroll-behavior-y:none}
 </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://unpkg.com/mammoth@1.9.0/mammoth.browser.min.js" defer></script>
-</head>
+<style>
+.job-detail .live-sponsor{margin:14px 0;padding:12px 15px;background:#f2f7fb;border-radius:8px;color:#233e56}
+.job-detail .live-sponsor h3{margin:0;font-size:16px}
+.job-detail .live-sponsor p{margin:6px 0 0;font-size:14px;line-height:1.5}
+.job-detail .live-sponsor p:nth-child(3){font-weight:600}
+.job-detail .job-description{white-space:pre-line}
+</style></head>
 <body>
   <header class="top"><div class="shell nav">
     <a class="brand" href="/" aria-label="SponsorPath UK home"><span class="brand-mark" aria-hidden="true">UK</span><span>SPONSORPATH UK</span></a>
@@ -253,6 +259,17 @@ function postingWindow(now=Date.now()){
     const list=$('job-list');
     const detail=$('job-detail'), workspace=$('workspace');
     let selectedUrl='', visibleJobs=[];
+    const advertRequests=new Map();
+    function getAdvert(key){
+      if(!advertRequests.has(key)){
+        const task=fetch('/api/jobs?advert='+encodeURIComponent(key),{signal:AbortSignal.timeout(20000)})
+          .then(r=>r.ok?r.json():null).catch(()=>null)
+          .then(data=>{if(!data?.description)advertRequests.delete(key);return data});
+        advertRequests.set(key,task);
+        if(advertRequests.size>60)advertRequests.delete(advertRequests.keys().next().value);
+      }
+      return advertRequests.get(key);
+    }
     function selectJob(job,open=false){
       if(!job)return;
       selectedUrl=job.applyUrl;
@@ -269,7 +286,46 @@ function postingWindow(now=Date.now()){
       const label=document.createElement('h3');desc.before(label);
       label.textContent='Job summary';
       desc.textContent=preview(job.description)||'The employer has not supplied a description. Check the original advert for details.';
-      if(job.detailKey&&(open||!matchMedia('(max-width:720px)').matches)){
+      if(job.live&&!job.detailKey){
+        const section=document.createElement('section');
+        section.className='live-sponsor';
+        label.before(section);
+        copy.querySelector('.evidence-quote')?.remove();
+        const heading=document.createElement('h3'),register=document.createElement('p'),role=document.createElement('p'),quote=document.createElement('p');
+        heading.textContent='Visa sponsorship';
+        register.textContent=job.sponsorEntity?'Skilled Worker register match · '+job.sponsorEntity+(job.sponsorRating?' · '+job.sponsorRating:'')+'. Confirm the hiring entity. A licence does not guarantee sponsorship for this vacancy.':job.registerChecked?'No confirmed register match under the names checked. The employer may use another legal name.':'Employer licence unverified.';
+        quote.className='evidence-quote';
+        section.append(heading,register,role,quote);
+        const showEvidence=(info,complete)=>{
+          role.textContent=info.evidence==='silent'?(complete?'The available advert text does not specify sponsorship.':'Role sponsorship unconfirmed. Check the original advert.'):(labels[info.evidence]||'Check advert');
+          quote.hidden=!info.evidenceQuote;
+          quote.textContent=info.evidenceQuote?'“'+info.evidenceQuote+'”':'';
+          for(const root of [card,copy]){
+            const badge=root.querySelector('[data-evidence]');
+            if(badge){badge.textContent=labels[info.evidence]||'Check advert';badge.className='badge '+(info.evidence==='stated'?'stated':'silent')}
+          }
+        };
+        showEvidence(job,false);
+        const fallback=()=>{
+          label.textContent='Job summary';
+          desc.textContent=(preview(job.description)||'')+' The full description is unavailable here. Open the original advert for details.';
+        };
+        if(!job.advertKey)fallback();
+        else if(open||!matchMedia('(max-width:720px)').matches){
+          label.textContent='Loading job description…';
+          role.textContent='Checking sponsorship wording…';
+          getAdvert(job.advertKey).then(data=>{
+            if(!desc.isConnected)return;
+            if(!data?.description){fallback();showEvidence(job,false);return}
+            for(const target of [job,state.jobs.find(j=>j.applyUrl===job.applyUrl),liveRows.find(j=>j.advertKey===job.advertKey)]){
+              if(target)Object.assign(target,{description:data.description,evidence:data.evidence,evidenceQuote:data.evidenceQuote});
+            }
+            showEvidence(data,true);
+            label.textContent='Job description';
+            desc.textContent=preview(data.description).replace(/\s*[•▪]\s*/g,'\n• ').replace(/([.!?]) (?=[A-Z])/g,'$1\n');
+          });
+        }
+      }else if(job.detailKey&&(open||!matchMedia('(max-width:720px)').matches)){
         label.textContent='Loading job description…';
         fetch('/api/jobs?detail='+encodeURIComponent(job.detailKey),{signal:AbortSignal.timeout(8500)})
           .then(r=>r.ok?r.json():null).then(data=>{
@@ -532,7 +588,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       for(const j of browseJobs)merged.set(jobKey(j),j);
       for(const j of liveRows){
         const key=jobKey(j),old=merged.get(key);
-        merged.set(key,old?{...old,live:true,crawler:'PortalKit',description:old.description||j.description,publishedAt:old.publishedAt||j.publishedAt,closing:old.closing||j.closing}:j);
+        merged.set(key,old?{...old,live:true,crawler:'PortalKit',advertKey:j.advertKey,registerChecked:j.registerChecked,...(!old.sponsorEntity&&j.sponsorEntity?{sponsorEntity:j.sponsorEntity,sponsorRating:j.sponsorRating,licence:j.licence}:{}),description:old.description||j.description,publishedAt:old.publishedAt||j.publishedAt,closing:old.closing||j.closing}:j);
       }
       state.jobs=[...merged.values()];
       const previous=['platform','watch-filter'].map(id=>[id,$(id).value]);
@@ -560,7 +616,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
         if(pending!==request)return;
         if(!Array.isArray(data.jobs)||!Number.isFinite(data.raw))throw Error('Unexpected search response');
         liveRows=data.jobs;liveReady=true;mergeResults();
-        liveStatus.textContent='PortalKit returned '+data.raw+' results before filters and duplicate removal.'+(data.limited?' '+data.limited+' sources unavailable.':'');
+        liveStatus.textContent='PortalKit returned '+data.raw+' results before filters and duplicate removal.'+(data.limited?' '+data.limited+(data.limited===1?' source unavailable.':' sources unavailable.'):'');
       }catch(error){
         if(pending!==request)return;
         console.warn('Live search failed',error.message);
@@ -595,7 +651,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       $('show-jobs').textContent='Show '+$('result-count').textContent;
       if(!jobs.length&&pending){list.innerHTML='<div class="empty">Checking employer portals…</div>';return}
       if(!jobs.length){list.innerHTML=`<div class="empty"><h3>${state.jobs.length?'No roles match these filters':'No live listings verified right now'}</h3><p>${state.jobs.length?'Try a different keyword or reset the filters.':'The site does not add sample vacancies. Try refreshing later or check the original employer career pages below.'}</p></div>`;return;}
-      visibleJobs=jobs.slice((page-1)*size,page*size);list.innerHTML=visibleJobs.map(job=>{const m=job.cv;const date=job.publishedAt;return `<article class="job" data-url="${escapeHtml(job.applyUrl)}"><div class="job-heading"><span class="employer-mark" aria-hidden="true">${escapeHtml(job.employer.slice(0,2).toUpperCase())}</span><div><h3><button type="button" class="job-select" aria-pressed="false" style="border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:0;cursor:pointer">${escapeHtml(job.title)}</button></h3><p class="company">${escapeHtml(job.employer)} · ${escapeHtml(job.platform)}</p></div></div><p class="list-info">${escapeHtml(job.location)} · ${job.publishedAt?escapeHtml(dateText(date)):job.closing?"Closes "+escapeHtml(dateText(job.closing)):"Date unknown"}</p><div class="badges"><span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge licence-${job.licence}">${statusText[job.licence]}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span>${job.closing?'<span class="badge deadline">Apply by '+escapeHtml(dateText(job.closing.slice(0,10)+'T12:00:00'))+'</span>':''}</div>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.lastVerified?"Last checked "+escapeHtml(new Date(job.lastVerified).toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"short",timeStyle:"short"}))+" UK":job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):job.live?"PortalKit · Check original advert":"Open in source feed"}</span>`}<button type="button" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply directly ↗</a></div></article>`;}).join('');selectJob(visibleJobs[0]);}
+      visibleJobs=jobs.slice((page-1)*size,page*size);list.innerHTML=visibleJobs.map(job=>{const m=job.cv;const date=job.publishedAt;return `<article class="job" data-url="${escapeHtml(job.applyUrl)}"><div class="job-heading"><span class="employer-mark" aria-hidden="true">${escapeHtml(job.employer.slice(0,2).toUpperCase())}</span><div><h3><button type="button" class="job-select" aria-pressed="false" style="border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:0;cursor:pointer">${escapeHtml(job.title)}</button></h3><p class="company">${escapeHtml(job.employer)} · ${escapeHtml(job.platform)}</p></div></div><p class="list-info">${escapeHtml(job.location)} · ${job.publishedAt?escapeHtml(dateText(date)):job.closing?"Closes "+escapeHtml(dateText(job.closing)):"Date unknown"}</p><div class="badges"><span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span data-evidence class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge licence-${job.licence}">${statusText[job.licence]}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span>${job.closing?'<span class="badge deadline">Apply by '+escapeHtml(dateText(job.closing.slice(0,10)+'T12:00:00'))+'</span>':''}</div>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.lastVerified?"Last checked "+escapeHtml(new Date(job.lastVerified).toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"short",timeStyle:"short"}))+" UK":job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):job.live?"PortalKit · Check original advert":"Open in source feed"}</span>`}<button type="button" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply directly ↗</a></div></article>`;}).join('');selectJob(visibleJobs[0]);}
     async function loadJobs(){if(state.loading)return;state.loading=true;$('result-count').textContent='Checking original job sources…';$('last-checked').textContent='Checking sponsor register…';list.innerHTML='<div class="empty"><h3>Checking direct career feeds</h3><p>Only open roles from employer and trust boards will appear here.</p></div>';try{const response=await fetch('/api/jobs',{headers:{accept:'application/json'},signal:AbortSignal.timeout(55000)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Live verification is unavailable');browseJobs=Array.isArray(data.jobs)?data.jobs.filter(postingWindow()).map(j=>({...j,licence:j.agency||j.groupBoard||data.registerAvailable===false?'unknown':j.sponsorEntity?'matched':'missing',evidence:j.evidence==='licensed-silent'?'silent':j.evidence})):[];sourceData=data;mergeResults();const checked=data.checkedAt?new Date(data.checkedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'just now';const mode=({shared:'Saved results',refreshed:'Fresh results',fallback:'Refresh failed · Previous results',partial:'Partial results',uncached:'Live check'})[data.snapshot]||'Feeds checked';
       $('last-checked').textContent=mode+' · '+checked+' · Register '+(data.registerAvailable===false?'unavailable':'checked');$('source-status').textContent=`${data.healthySourceCount??0} of ${data.sourceCount??0} sources responding`;if(data.issues?.length){$('status-dot').classList.add('warn');$('source-status').title=data.issues.map(x=>`${x.source}: ${x.message}`).join(' · ');}else{$('status-dot').classList.remove('warn');}render();}catch(error){$('last-checked').textContent='Unable to verify sources';$('source-status').textContent='Live source check unavailable';$('status-dot').classList.add('warn');if(liveReady||pending){render();return}const reason=error.name==='TimeoutError'?'The live check took too long.':error.message;list.innerHTML=`<div class="error"><h3>No unverified jobs shown</h3><p>${escapeHtml(reason)} Refresh the page to try the original sources again.</p></div>`;$('result-count').textContent='0 verified listings';}finally{state.loading=false;}}
     $('search-form').addEventListener('submit',event=>{event.preventDefault();runSearch();$('query').blur();$('location').blur();});
