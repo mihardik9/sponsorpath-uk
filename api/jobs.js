@@ -498,7 +498,7 @@ function baseJob(source, sponsor, item, fields) {
     evidenceQuote: evidence !== "silent" ? findEvidenceQuote(description,evidence) : "",
     level:level(fields.title,description),
     platform:({workable:"Workable",greenhouse:"Greenhouse",ashby:"Ashby",lever:"Lever",smart:"SmartRecruiters"})[source.kind],
-    description: summary(description).slice(0,570),
+    description: summary(description).slice(0,570), longText:description,
     closing,
     updatedAt: fields.updatedAt || null,
     publishedAt: fields.publishedAt || null,
@@ -901,7 +901,7 @@ async function publicJobs(sponsors){
     const sponsor=sponsors.get(normaliseName(employer));
     const evidence=sponsorshipEvidence(description),pay=j.baseSalary?.value;
     const salary=j.baseSalary?.currency==='GBP'&&pay?.unitText==='YEAR'&&Number(pay.minValue||pay.value)?'£'+Number(pay.minValue||pay.value).toLocaleString('en-GB')+(Number(pay.maxValue)?' – £'+Number(pay.maxValue).toLocaleString('en-GB'):'')+' per year':'';
-    jobs.push({id:'jgp:'+path.split('-').pop(),platform:'Jobs Go Public',employer,title,description:summary(description).slice(0,800),location,applyUrl:url,agency:false,
+    jobs.push({id:'jgp:'+path.split('-').pop(),platform:'Jobs Go Public',employer,title,description:summary(description).slice(0,800),longText:description,location,applyUrl:url,agency:false,
       ...details(title,description,location,salary,j.jobLocationType),salary,employmentType:employmentType(String(j.employmentType||'').replace(/_/g,' '),title,description),
       sponsorEntity:sponsor?.name||null,sponsorRating:sponsor?.ratings.join('; ')||'',evidence,evidenceQuote:findEvidenceQuote(description,evidence),level:level(title,description),
       publishedAt:j.datePosted||null,updatedAt:j.dateModified||null,closing});
@@ -925,17 +925,46 @@ function postingWindow(now=Date.now()){
  const currentUK=new Date(now).toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
  return j=>{
    if(j.closing&&j.closing<=currentUK)return false;
-   if(!j.publishedAt){
-   if(j.closing&&/^20\d\d-\d\d-\d\dT\d\d:\d\d/.test(j.closing)&&!j.wasDated)return true;
-   const ts=Date.parse(j.activityAt);
-   return ['Updated','First seen','Reviewed'].includes(j.activityKind)&&ts<=now&&ts>=now-7*86400000;
- }
+   if(!j.publishedAt)return Boolean(j.closing&&/^20\d\d-\d\d-\d\dT\d\d:\d\d/.test(j.closing)&&Number.isFinite(Date.parse(j.closing)));
  if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
-const cacheKey='sponsorpath-uk50-v3';
-const collectorVersion='direct-uk-2026-12-25-v1';
+const cacheKey='sponsorpath-uk50-v4';
+const collectorVersion='job-detail-2026-12-25-v2';
 let inflight;
+// Cache the text separately so opening a listing never triggers another board crawl.
+async function splitDescriptions(result,cache){
+  const groups=new Map(), batch=Date.parse(result.checkedAt);
+  result.jobs.forEach((job,i)=>{
+    const text=job.longText;
+    delete job.longText;
+    if(!cache||!text||text===job.description)return;
+    const group=Math.floor(i/100);
+    if(!groups.has(group))groups.set(group,{});
+    groups.get(group)[i]=text.slice(0,24000);
+  });
+  await Promise.allSettled([...groups].map(async ([group,items])=>{
+    const packed=gzipSync(JSON.stringify(items)).toString('base64');
+    if(packed.length>1900000)return;
+    await cache.set('job-text-'+batch+'-'+group,packed,{ttl:28800});
+    for(const i of Object.keys(items))result.jobs[i].detailKey=batch+'-'+i;
+  }));
+}
+async function readDescription(key,res){
+  const m=/^(\d{13})-(\d{1,4})$/.exec(key);
+  if(m&&Number(m[2])<2300){
+    try{
+      const cache=(await import('@vercel/functions')).getCache();
+      const packed=await cache.get('job-text-'+m[1]+'-'+Math.floor(Number(m[2])/100));
+      const description=packed&&JSON.parse(gunzipSync(Buffer.from(packed,'base64')).toString())[m[2]];
+      if(description){
+        res.setHeader('Cache-Control','public, max-age=1800, s-maxage=3600');
+        return res.status(200).json({description});
+      }
+    }catch{}
+  }
+  return res.status(404).json({error:'Description unavailable'});
+}
 async function refresh(){
   let previous, cache;
   try {
@@ -953,6 +982,7 @@ async function refresh(){
   }catch{console.warn('Snapshot read unavailable')}
   try{
     const result=await collect();
+    await splitDescriptions(result,cache);
     if(result.jobs.length<100||result.healthySourceCount<result.sourceCount*0.75){
       if(previous)throw Error('Partial feed response');
       return {...result,snapshot:'partial'};
@@ -1497,7 +1527,7 @@ async function collect(){
     const pages=Promise.allSettled(reviewedPages.map(row=>reviewedJob(row,register.sponsors)));
     const regular = Promise.all(sources.map(async (source) => {
       if(source.kind==='public'){
-        const checked=checkedPublicJobs(register.sponsors).filter(j=>j.publishedAt);
+        const checked=checkedPublicJobs(register.sponsors).filter(postingWindow());
         try{return {source,jobs:[...checked,...await publicJobs(register.sponsors)]}}catch(error){return {source,jobs:checked,error:'Using reviewed listings only. '+error.message}}
       }
       if(source.kind==='lever'&&['octoenergy','binance','ion','margo-group'].includes(source.board))source.group=true;
@@ -1556,6 +1586,7 @@ async function collect(){
 module.exports=async function handler(req,res){
   if(req.method!=='GET'){res.setHeader('Allow','GET');return res.status(405).json({error:'Method not allowed'})}
   try{
+    if(req.query?.detail!==undefined)return readDescription(String(req.query.detail),res);
     if(!inflight)inflight=refresh().finally(()=>{inflight=null});
     const data=await inflight;
     const uk=new Date().toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
