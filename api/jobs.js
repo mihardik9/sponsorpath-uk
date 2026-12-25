@@ -1746,15 +1746,11 @@ async function collect(previous){
     };
 }
 
-// Use the same deployed search as PortalKit. Never forward CVs, cookies or local filters.
+// Use the same employer adapters as PortalKit. Never forward CVs, cookies or local filters.
 const liveSearches=new Map();
 async function queryPortalKit(query,location){
   const [response,register]=await Promise.all([
-    fetch('https://portalkit-uk-beige.vercel.app/api/search-jobs',{
-      method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Accept:'application/json'},
-      body:JSON.stringify({query,location,atsFilter:'all',tierFilter:'all',provider:'groq',forceRefresh:true}),
-      signal:AbortSignal.timeout(115000)
-    }).then(async r=>{if(!r.ok)throw Error('PortalKit response '+r.status);return r.json()}),
+    require('../lib/portalkit.js')(query,location),
     getRegister().catch(()=>null)
   ]);
   if(!Array.isArray(response.jobs))throw Error('Invalid search response');
