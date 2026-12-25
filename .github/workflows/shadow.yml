@@ -33,7 +33,7 @@ jobs:
       - run: node --check api/jobs.js && node --test tests/foundation.test.js
   shadow:
     needs: regression
-    if: vars.SPONSORPATH_FREE_BUDGET_CONFIRMED == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.SPONSORPATH_SHADOW_ENABLED == 'true'))
+    if: (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.SPONSORPATH_SHADOW_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -53,7 +53,6 @@ jobs:
             if gh run download "$id" --name sponsorpath-shadow-state --dir state; then break; fi
           done
       - name: Start Qwen on GitHub-hosted runner
-        if: vars.SPONSORPATH_FREE_BUDGET_CONFIRMED == 'true'
         env:
           OLLAMA_HOST: 127.0.0.1:11434
         run: |
@@ -68,7 +67,6 @@ jobs:
           timeout 180 ollama pull qwen2.5:1.5b
           timeout 60 ollama run qwen2.5:1.5b 'Reply with OK'
       - name: Run isolated crawler; no production calls or deploy
-        if: vars.SPONSORPATH_FREE_BUDGET_CONFIRMED == 'true'
         env:
           SPONSORPATH_WORKER: '1'
           SPONSORPATH_LLM: '1'
