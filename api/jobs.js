@@ -930,7 +930,7 @@ function postingWindow(now=Date.now()){
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
 const cacheKey='sponsorpath-uk50-v5';
-const collectorVersion='portalkit-5c6ef68-v2';
+const collectorVersion='portalkit-5c6ef68-v3';
 let inflight;
 // Cache the text separately so opening a listing never triggers another board crawl.
 async function splitDescriptions(result,cache){
@@ -970,7 +970,7 @@ async function refresh(){
   try {
     const {getCache}=await import('@vercel/functions');
     cache=getCache();
-    const packed=await cache.get(cacheKey);
+    const packed=await cache.get(cacheKey)||await cache.get('sponsorpath-uk50-v4');
     if(packed){
       const candidate=JSON.parse(gunzipSync(Buffer.from(packed,'base64')).toString());
       const checked=Date.parse(candidate.checkedAt);
@@ -981,7 +981,7 @@ async function refresh(){
     }
   }catch{console.warn('Snapshot read unavailable')}
   try{
-    const result=await collect();
+    const result=await collect(previous);
     await splitDescriptions(result,cache);
     if(result.jobs.length<100||result.healthySourceCount<result.sourceCount*0.75){
       if(previous)throw Error('Partial feed response');
@@ -1604,18 +1604,18 @@ async function crawlerFeed(site,register){
     const data=await json(origin+(netflix?'/api/apply/v2/jobs?':'/api/pcsx/search?')+params);
     for(const x of (netflix?data.positions:data.data?.positions)||[]){
       const location=[x.location].concat(x.locations||[],x.standardizedLocations||[]).find(l=>typeof l==='string'&&/\b(?:United Kingdom|UK|England|Scotland|Wales|Northern Ireland|GBR?)\b/i.test(l));
-      add(x.positionUrl||x.canonicalPositionUrl||('/careers/job/'+x.id),/^\/(?:careers|jobs)\/(?:job\/)?\d+(?:\/|$)/,
+      add((!netflix&&/^\d+$/.test(x.id)?"/careers/job/"+x.id:null)||x.positionUrl||x.canonicalPositionUrl||('/careers/job/'+x.id),/^\/(?:careers|jobs)\/(?:job\/)?\d+(?:\/|$)/,
         {title:x.name,location,posted:crawlerDate(x.postedTs),description:x.description,position:x.id});
     }
   }
   const picked=rows.sort(portalOrder).slice(0,36);
   return portalDetails(picked,async row=>{
     let post={};
-    if(!row.description||!row.posted){
+    if(domain||!row.description||!row.posted){
       if(domain&&/^\d+$/.test(row.position)){
         const data=await json(origin+'/api/pcsx/position_details?'+new URLSearchParams({domain,position_id:row.position}));
         const p=data.data?.position||data.data;
-        if(!p||p.isClosed||p.isActive===false)return null;
+        if(!p||p.isClosed||p.isActive===false||(p.id&&String(p.id)!==String(row.position)))return null;
         row.description=p.description;
         row.posted=row.posted||crawlerDate(p.postedTs);
       }else{
@@ -1640,7 +1640,7 @@ async function crawlEmployers(register,originalFeeds){
       try{
         if(Date.now()-started>30000)throw Error('Deferred until next refresh');
         const jobs=await crawlerFeed(site,register);
-        outcomes.push({source,jobs:jobs.map(j=>({...j,crawler:'PortalKit'}))});
+        outcomes.push({source,jobs:jobs.filter(j=>!/talent acquisition|account executive|recruit(?:ment|er)/i.test(j.title)).map(j=>({...j,crawler:'PortalKit'}))});
       }catch(e){outcomes.push({source,jobs:[],error:e.message.slice(0,90)})}
     }
   };
@@ -1651,7 +1651,23 @@ async function crawlEmployers(register,originalFeeds){
   return outcomes;
 }
 
-async function collect(){
+// Preserve only recently checked Workday adverts on 429, never renew their age on a failed check.
+function restoreLimitedBoards(entries,previous,register){
+  if(!previous?.jobs||register.unavailable)return;
+  const recent=postingWindow();
+  for(const entry of entries){
+    if(entry.source.kind!=='Workday'||entry.error!=='Career board HTTP 429')continue;
+    for(const job of previous.jobs){
+      if(job.platform!=='Workday'||job.employer!==entry.source.employer||!recent(job))continue;
+      const checked=job.lastVerified||previous.checkedAt;
+      if(!(Date.now()-Date.parse(checked)<3600000))continue;
+      const sponsor=job.sponsorEntity&&register.sponsors.get(normaliseName(job.sponsorEntity));
+      entry.jobs.push({...job,lastVerified:checked,sponsorEntity:sponsor?.name||null,
+        sponsorRating:sponsor?.ratings.join('; ')||'',sponsorRoute:sponsor?.routes.join('; ')||''});
+    }
+  }
+}
+async function collect(previous){
     const register = await getRegister().catch(()=>({sponsors:new Map(),unavailable:true}));
     const portalResults=publicPortals(register.sponsors).catch(()=>[]);
     const kitResults=crawlEmployers(register.sponsors,portalResults);
@@ -1680,6 +1696,7 @@ async function collect(){
     const outcomes=await regular;
     sources.push(...discovery.sources);outcomes.push(...added);
     const extended=await portalResults;
+    restoreLimitedBoards(extended,previous,register);
     const portalHealth={};
     for(const [platform] of enterpriseBoards){
       const matching=extended.filter(o=>o.source.kind===platform);
@@ -1699,6 +1716,7 @@ async function collect(){
     }
     const jobs=mergeDirect(trust.jobs.filter(recent).concat(outcomes.filter(o=>!o.source.initial).flatMap(o=>o.jobs)),additions);
     const kit=await kitResults;
+    restoreLimitedBoards(kit,previous,register);
     const knownIds=new Set(jobs.filter(j=>j.employer==='Amazon').map(j=>j.applyUrl.match(/\/job\/(\d+)/)?.[1]).filter(Boolean));
     for(const row of kit){
       row.jobs=row.jobs.filter(j=>j&&recent(j)&&!(j.employer==='Amazon'&&knownIds.has(j.applyUrl.match(/\/jobs\/(\d+)/)?.[1])));
