@@ -930,7 +930,7 @@ function postingWindow(now=Date.now()){
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
 const cacheKey='sponsorpath-uk50-v5';
-const collectorVersion='portalkit-5c6ef68-v1';
+const collectorVersion='portalkit-5c6ef68-v2';
 let inflight;
 // Cache the text separately so opening a listing never triggers another board crawl.
 async function splitDescriptions(result,cache){
@@ -1366,21 +1366,22 @@ async function boardRequest(url,options={}){
 async function fromWorkday(site,register){
   const home=new URL(site[3]);const root=home.origin+'/wday/cxs/'+home.hostname.split('.')[0]+home.pathname;
   const load=async(searchText,appliedFacets={},offset=0)=>(await boardRequest(root+'/jobs',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({appliedFacets,limit:20,offset,searchText})})).json();
-  let list=await load('');
+  const kitBoard=crawlerSites.includes(site);
+  let list=await load(kitBoard?'United Kingdom':'');
   const facets=(list.facets||[]).flatMap(f=>[f,...(f.values||[])]);
   const country=facets.find(f=>f.facetParameter==='locationCountry');
   const uk=country?.values?.find(v=>/United Kingdom/i.test(v.descriptor));
-  if(list.total>20)list=uk?await load('',{locationCountry:[uk.id]}):await load('United Kingdom');
+  if(!kitBoard&&list.total>20)list=uk?await load('',{locationCountry:[uk.id]}):await load('United Kingdom');
   const rows=list.jobPostings||[];
-  if(uk&&list.total>20){const page=1+Math.floor(Date.now()/windowMs)%Math.ceil((list.total-20)/20);try{rows.push(...(await load('',{locationCountry:[uk.id]},page*20)).jobPostings)}catch{}}
+  if(!kitBoard&&uk&&list.total>20){const page=1+Math.floor(Date.now()/windowMs)%Math.ceil((list.total-20)/20);try{rows.push(...(await load('',{locationCountry:[uk.id]},page*20)).jobPostings)}catch{}}
   if(site[1]==='Santander'){
     const local=await Promise.allSettled(['Milton Keynes','Santander UK','London','Redhill'].map(q=>load(q)));
     const ids=new Set(rows.map(x=>x.externalPath));
     for(const p of local)for(const x of p.value?.jobPostings||[])if(!ids.has(x.externalPath)){rows.push(x);ids.add(x.externalPath)}
   }
-  const candidates=rows.filter(x=>portalIT.test(x.title)&&/^\/job\//.test(x.externalPath)).sort(portalOrder);
+  const candidates=rows.filter(x=>(!kitBoard||portalUK(x.locationsText)||/united.kingdom|london|manchester|UK-|GBR-|reading-|edinburgh|cambridge-|nottingham|bristol/i.test(x.externalPath))&&portalIT.test(x.title)&&/^\/job\//.test(x.externalPath)).sort(portalOrder);
   if(site[1]==='Santander')candidates.sort((a,b)=>Number(/milton.keynes|redhill|london|united kingdom/i.test(b.externalPath+' '+b.locationsText))-Number(/milton.keynes|redhill|london|united kingdom/i.test(a.externalPath+' '+a.locationsText)));
-  return portalDetails(candidates.slice(0,6),async row=>{
+  return portalDetails(candidates.slice(0,kitBoard?4:6),async row=>{
     const data=await (await boardRequest(root+row.externalPath)).json(),d=data.jobPostingInfo;
     if(!d||d.canApply===false||d.isActive===false)return null;
     const location=[d.location,...(d.additionalLocations||[]),row.locationsText].filter(Boolean).find(portalUK)||d.location;
@@ -1551,7 +1552,7 @@ function crawlerDate(value){
   if(!value)return null;
   if(typeof value==='number')return parseDeadline(value)?.slice(0,10);
   const raw=String(value).replace(/^posted:\s*/i,'');
-  if(!/\b20\d{2}\b/.test(raw))return null;
+  if(!/\b20\d{2}(?:\b|T)/.test(raw))return null;
   const ms=Date.parse(raw);
   return Number.isFinite(ms)?new Date(ms).toISOString().slice(0,10):null;
 }
@@ -1586,7 +1587,7 @@ async function crawlerFeed(site,register){
     if(!data.data?.roleSearch)throw Error('No role search response');
     for(const x of data.data.roleSearch.items||[]){
       const loc=x.locations?.find(l=>/^United Kingdom$/i.test(l.country));
-      if(loc)add('/roles/'+String(x.roleId).split('_')[0],/^\/roles\/\d+$/,{title:x.jobTitle,location:[loc.city,'UK'].filter(Boolean).join(', '),description:x.shortDescription,posted:crawlerDate(x.createdDate||x.lastPostedDate)});
+      if(loc)add('/roles/'+String(x.roleId).split('_')[0],/^\/roles\/\d+$/,{title:x.jobTitle,location:[loc.city,'UK'].filter(Boolean).join(', '),description:x.shortDescription?.replace(/â\u0080\u0093/g,'–').replace(/â\u0080\u0099/g,"'"),posted:crawlerDate(x.createdDate||x.lastPostedDate)});
     }
   }else if(name==='Google'){
     const xml=await fetchText(home+'feed.xml',12000);
@@ -1625,26 +1626,35 @@ async function crawlerFeed(site,register){
     return portalJob(site,register,row.url,post,row);
   });
 }
-async function crawlEmployers(register){
-  const queue=crawlerSites.slice(),outcomes=[];
-  const worker=async()=>{
-    while(queue.length){
-      const site=queue.shift();
+async function crawlEmployers(register,originalFeeds){
+  // Keep Workday calls out of the initial burst. Limit work to the client refresh budget.
+  const outcomes=[],started=Date.now();
+  const queue=crawlerSites.filter(s=>s[0]!=='Workday');
+  const workday=crawlerSites.filter(s=>s[0]==='Workday');
+  const offset=Math.floor(started/windowMs)%workday.length;
+  workday.push(...workday.splice(0,offset));
+  const worker=async pending=>{
+    while(pending.length){
+      const site=pending.shift();
       const source={kind:site[0],employer:site[1],board:site[3],portal:true};
       try{
+        if(Date.now()-started>30000)throw Error('Deferred until next refresh');
         const jobs=await crawlerFeed(site,register);
         outcomes.push({source,jobs:jobs.map(j=>({...j,crawler:'PortalKit'}))});
       }catch(e){outcomes.push({source,jobs:[],error:e.message.slice(0,90)})}
     }
   };
-  await Promise.all(Array.from({length:10},worker));
+  await Promise.all([
+    ...Array.from({length:6},()=>worker(queue)),
+    originalFeeds.then(()=>Promise.all([worker(workday),worker(workday)]))
+  ]);
   return outcomes;
 }
 
 async function collect(){
     const register = await getRegister().catch(()=>({sponsors:new Map(),unavailable:true}));
-    const kitResults=crawlEmployers(register.sponsors);
     const portalResults=publicPortals(register.sponsors).catch(()=>[]);
+    const kitResults=crawlEmployers(register.sponsors,portalResults);
     const nhs=trusts(register.sponsors).catch(e=>({jobs:[],stats:{errors:[e.message]}}));
     const extra=discover(register.sponsors).catch(()=>({sources:[],checked:0,pages:0}));
     const sources=[...SOURCES,{kind:"public",employer:"Jobs Go Public"}];
