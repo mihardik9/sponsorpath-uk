@@ -12,7 +12,45 @@ const reviewedBoards=[
  ['lever','prima','Prima','finance','',/quantitative analyst/i],
  ['smart','RadiusLimited','Radius','tech','',/graduate c# developer/i]
 ].map(([kind,board,employer,sector,legal,initial])=>({kind,board,employer,sector,initial:kind==='lever'?undefined:initial,agency:false,legalNames:legal?[legal,legal.replace('Limited','Ltd')]:[],eu:board==='prima',careerUrl:'https://'+(kind==='ashby'?'jobs.ashbyhq.com':kind==='smart'?'careers.smartrecruiters.com':board==='prima'?'jobs.eu.lever.co':'jobs.lever.co')+'/'+board}));
+// December 2026 manual review. Only return these advert IDs while listed on the employer feed.
+const selectedBoards=[
+  ["greenhouse","t2earlycareers","Take-Two Interactive","media",["8494557"]],
+  ["ashby","immersivelabs","Immersive Labs","tech",["0f0748dc-78b0-4499-9797-3676570d9d5a"]],
+  ["greenhouse","deliveroo","Deliveroo","tech",["8202627"]],
+  ["greenhouse","fosphamarketing","Fospha","tech",["8207846"]],
+  ["lever","mytos","Mytos","engineering",["bbb558c0-d769-4b5f-a3a7-025642c2626d","9cf46861-0c6b-44d7-b089-820aff6a8819"]],
+  ["ashby","isembard","Isembard","engineering",["64ea098a-84fa-470f-9e3a-2514d8bf2dc5"]],
+  ["ashby","edited","EDITED","tech",["0c669cd9-57fb-4021-bb86-628b04ab4da7"]],
+  ["greenhouse","wheely","Wheely","travel",["7655292003"]],
+  ["ashby","marshmallow","Marshmallow","finance",["99c302d4-2772-4e23-bc03-55bfea905f66"]],
+  ["greenhouse","liberis","Liberis","finance",["8349067"]],
+  ["ashby","xero","Xero","tech",["44e21041-d052-4543-b924-c27eef4cc9ec"]]
+].map(([kind,board,employer,sector,ids])=>({
+  kind,board,employer,sector,ids:new Set(ids),agency:false,legalNames:[employer],
+  careerUrl:'https://'+({ashby:'jobs.ashbyhq.com',greenhouse:'job-boards.greenhouse.io',lever:'jobs.lever.co'})[kind]+'/'+board
+}));
 const reviewedPages=[
+ ["LAING O'ROURKE SERVICES LIMITED","engineering","GOV.UK Apprenticeships","2027 Data Analyst Apprentice (Level 4)","Kent, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000069273","2026-12-18","2027-01-10T23:59:00","Level 4 training in reporting, Power BI and automation for business teams.","Competitive","2027 Data Analyst Apprentice (Level 4)"],
+ ["NAVIGATOR INSIGHT LIMITED","consulting","GOV.UK Apprenticeships","Data Analyst Apprentice (Navigator Insight Ltd)","York, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000069035","2026-12-17","2026-12-31T23:59:00","Work with business data to produce analysis and insights at Navigator Insight in York.","£22,000 a year","Data Analyst Apprentice (Navigator Insight Ltd)"],
+ ["THE BATH AND WELLS DIOCESAN ACADEMIES TRUST","education","GOV.UK Apprenticeships","Data Analyst Apprenticeship","Bath, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000066694","2026-12-02","2027-01-02T23:59:00","Analyse school data and support reporting across the Bath and Wells academy trust.","£20,000 a year","Data Analyst Apprenticeship"],
+ ["Cogent Ssc Limited","tech","GOV.UK Apprenticeships","Marketing & Data Analyst Apprentice (ABM) - Refeyn","Oxford, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000068190","2026-12-11","2027-01-15T23:59:00","Support Refeyn’s marketing team with account-based marketing and data analysis.","£22,000 a year","Marketing & Data Analyst Apprentice (ABM) - Refeyn"],
+ ["Arcadis","engineering","GOV.UK Apprenticeships","Apprentice Mechanical Building Services Engineer","Manchester, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000064874","2026-11-18","2027-01-15T23:59:00","Join the Manchester building services team to design mechanical systems for buildings.","£24,800 a year","Apprentice Mechanical Building Services Engineer"],
+ ["DEVONPORT ROYAL DOCKYARD LIMITED","engineering","GOV.UK Apprenticeships","Electro-Mechanical Degree Apprenticeship","Plymouth, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000068917","2026-12-17","2027-01-07T23:59:00","Five-year mechanical and electrical programme in naval engineering. Security clearance and trade controls may apply.","£27,381 a year","Electro-Mechanical Degree Apprenticeship"],
+ ["ASSURE TECHNICAL LIMITED","tech","GOV.UK Apprenticeships","Cyber Security & Digital Solutions Degree Apprentice","Malvern, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000069610","2026-12-23","2027-01-22T23:59:00","Help clients resolve IT issues and deliver cyber security projects while studying for a degree.","£15,600 for your first year","Cyber Security & Digital Solutions Degree Apprentice"],
+ ["ST.JAMES'S PLACE MANAGEMENT SERVICES LIMITED","finance","GOV.UK Apprenticeships","Cyber Security Apprentice","Cirencester, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000065742","2026-11-25","2027-01-08T23:59:00","Support secure systems and business operations at St. James’s Place.","£22,330 a year","Cyber Security Apprentice"],
+ ["ONE CALL INSURANCE SERVICES LIMITED","finance","GOV.UK Apprenticeships","Cybersecurity Analyst Apprenticeship","Doncaster, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000068591","2026-12-15","2027-01-15T23:59:00","Train in security operations, SIEM monitoring and incident triage. Requires UK right to work and three years of UK or EEA residence.","£15,600 for your first year","Cybersecurity Analyst Apprenticeship"],
+ ["TKMS ATLAS UK LIMITED","engineering","GOV.UK Apprenticeships","IT & Cyber Operations Apprentice","Dorchester, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000062893","2026-11-05","2027-02-19T23:59:00","Entry route into cyber operations and IT security support at TKMS ATLAS UK.","Competitive","IT & Cyber Operations Apprentice"],
+ ["PHYSITRACK PLC","health","GOV.UK Apprenticeships","Information Security Apprentice (London)","London, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000067918","2026-12-22","2027-01-15T23:59:00","Join a SaaS security team and study towards a Level 4 Cyber Security Technologist qualification.","£24,000 a year","Information Security Apprentice (London)"],
+ ["E.ON UK PLC","engineering","GOV.UK Apprenticeships","Data Scientist Degree Apprenticeship","Nottingham, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000068344","2026-12-14","2027-01-31T23:59:00","Combine data science work at E.ON with degree study through block release.","£21,500 a year","Data Scientist Degree Apprenticeship"],
+ ["Invuse Ltd","tech","GOV.UK Apprenticeships","DevOps Engineer Apprentice","Woking, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/reference/2000068503","2026-12-15","2027-01-09T23:59:00","Build and secure hosting systems with the TechOps team while studying Level 4 DevOps.","£15,600 for your first year","DevOps Engineer Apprentice"],
+ ["Department for Work and Pensions","public","GOV.UK Apprenticeships","Apprentice DevOps Engineer","Recruiting nationally, UK","https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000069615","2026-12-23","2027-01-04T23:59:00","Nine Civil Service positions across Blackpool, Leeds, Manchester, Newcastle upon Tyne and Sheffield. Two-year DevOps apprenticeship.","£32,700 a year","Apprentice DevOps Engineer"],
+ ["Capgemini","consulting","Capgemini Careers","SAP Graduate Technology Consultant Programme September 2027","Telford or Hove, UK","https://careers.capgemini.com/job/Worthing-SAP-Graduate-Technology-Consultant-Programme-September-2027/1447967333/","2026-12-12",null,"Join the September 2027 graduate intake to deliver SAP technology consulting projects. SC clearance requires five years of continuous UK residence. Check nationality requirements.","£35,000","568971"],
+ ["Capgemini","consulting","Capgemini Careers","SAP - Digital and Technology Solutions Degree Apprenticeship 2027","Hove, UK","https://careers.capgemini.com/job/Hove-SAP-Digital-and-Technology-Solutions-Degree-Apprenticeship-2027/1447968233/","2026-12-12",null,"Develop SAP skills through a paid degree apprenticeship with Sheffield Hallam University. SC clearance requires five years of continuous UK residence. Check nationality requirements.","£26,500","558602"],
+ ["Capgemini","tech","Capgemini Careers","Graduate Software Engineering Programme 2027","Telford or Hove, UK","https://careers.capgemini.com/job/Telford-Graduate-Software-Engineering-Programme-September-2027/1443172033/","2026-11-28",null,"Graduate software engineering programme covering full-stack development and client delivery. SC clearance requires five years of continuous UK residence. Check nationality requirements.","£35,000","568972"],
+ ["Capgemini","tech","Capgemini Careers","Engineering - Digital and Technology Solutions Degree Apprenticeship 2027","Telford, UK","https://careers.capgemini.com/job/Telford-Engineering-Digital-and-Technology-Solutions-Degree-Apprenticeship-2027/1447967833/","2026-12-12",null,"Study software development and systems design while working on client services. SC clearance requires five years of continuous UK residence. Check nationality requirements.","£26,500","557794"],
+ ["Capgemini","consulting","Capgemini Careers","ServiceNow Developer","Multiple cities including London and Leeds, UK","https://careers.capgemini.com/job/London-ServiceNow-Developer/1467273733/","2026-12-17",null,"Experienced professionals only, configuring ServiceNow workflows with senior consultants. SC clearance requires five years of continuous UK residence. Check nationality requirements.","","617395"],
+ ["Société Générale","finance","Société Générale Careers","Technical Risk Trainee – Metric Monitoring Group – Risk & Performance Analysis (fixed-term)","London, UK","https://careers.societegenerale.com/en/job-offers/technical-risk-trainee-metric-monitoring-group-risk-performance-analysis-fixed-term-26000O4K-en","2026-12-08",null,"Fixed-term financial risk trainee in capital markets. Analyse risk metrics and build reporting tools with trading and risk teams.","","26000O4K"],
+ ["Citi","finance","Citi Careers","Client - Citi Institutional Credit Management, Full Time Analyst, London, UK 2027","London, UK","https://jobs.citi.com/job/london/client-citi-institutional-credit-management-full-time-analyst-london-uk-2027/287/104173339504","2026-12-04",null,"Graduate credit risk analysis in corporate and leveraged finance underwriting. Hybrid role with rolling applications. Check June 2027 degree and grade requirements.","","261014346"],
  ['Belfast Health and Social Care Trust','health','HSCNI','BHSCT - Data Analyst - Band 4','Belfast, Northern Ireland','https://jobs.hscni.net/Job/51792/bhsct--data-analyst--band-4','2026-12-21','2027-01-05T16:30:00','Temporary data analyst position in Unscheduled & Acute Care at Royal Victoria Hospital, Belfast. Reference 56064526.','£27,485 – £30,162',/56064526/],
  ['Belfast Health and Social Care Trust','health','HSCNI','BHSCT Data Validation Officer/MDT Co-ordinator Band 4','Belfast, Northern Ireland','https://jobs.hscni.net/Job/49446/bhsct-data-validation-officermdt-coordinator-band-4','2026-12-16','2026-12-30T16:30:00','Permanent data validation and multidisciplinary team coordination role at the Tower Block in Belfast. Reference 55936459.','£27,485 – £30,162',/55936459/],
  ['Cogent SSC Limited','health','GOV.UK Apprenticeships','Data Scientist apprentice (Access & Value) - Pfizer','Tadworth, Surrey, UK','https://www.findapprenticeship.service.gov.uk/apprenticeship/VAC2000069464','2026-12-22','2027-03-05T23:59:59','Degree apprenticeship with Pfizer UK using research and real-world data to evaluate medicines and vaccines for NHS patients.','£21,200 a year',/Data Scientist apprentice/i],
@@ -40,14 +78,16 @@ async function recentLeads(){
 async function reviewedJob(row,sponsors){
  let [employer,sector,platform,title,location,url,publishedAt,closing,description,salary,marker]=row;
  const uk=new Date().toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
- if(closing&&(closing<=uk||(publishedAt&&!postingWindow()({publishedAt}))))return null;
+ if((closing&&closing<=uk)||(publishedAt&&!postingWindow()({publishedAt})))return null;
  const response=await fetch(url,{signal:AbortSignal.timeout(6500)});
  if(!response.ok||new URL(response.url).hostname!==new URL(url).hostname)return null;
  const html=await response.text();
  if(marker){
    const text=clean(html);
-   if(!marker.test(text)||/you can no longer apply|this (job|vacancy|apprenticeship) (has |is )?closed/i.test(text))return null;
-   if(platform==='HSCNI'?!/job details and apply/i.test(text):!/apply now/i.test(text))return null;
+   if(!(typeof marker==="string"?leadKey(text).includes(leadKey(marker)):marker.test(text))||/you can no longer apply|this (job|vacancy|apprenticeship) (has |is )?closed/i.test(text))return null;
+   const action=platform==='HSCNI'?/job details and apply/i:platform==='Citi Careers'||platform==='Société Générale Careers'?/\bapply\b/i:/apply now/i;
+   if(!action.test(text)||/no longer (?:available|accepting applications)|position has been filled|applications (?:have )?closed|job has expired/i.test(text))return null;
+   if(typeof marker==='string'&&!closing&&!leadKey(text).includes(leadKey(title)))return null;
  }else{
    const data=[];
    for(const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)){
@@ -60,7 +100,7 @@ async function reviewedJob(row,sponsors){
    if(closing&&closing<=uk)return null;
  }
  const source={kind:'reviewed',board:new URL(url).hostname,employer,sector,careerUrl:url,agency:false,legalNames:[employer]};
- const job=baseJob(source,findSponsor(source,sponsors),{},{id:url.split('/').pop(),url,title,location,publishedAt,description,salary});
+ const job=baseJob(source,findSponsor(source,sponsors),{},{id:url.replace(/\/$/,'').split('/').pop(),url,title,location,publishedAt,description,salary});
  return job?{...job,platform,closing:closing||job.closing}:null;
 }
 function mergeDirect(existing,extra){
@@ -73,6 +113,7 @@ function mergeDirect(existing,extra){
 
 const SOURCES = [
   ...reviewedBoards,
+  ...selectedBoards,
   // UK technology employers identified through LinkedIn, collected directly from employer boards.
   ...[
     ["rightmovecareers","Rightmove","tech","Rightmove Group Limited","greenhouse"],
@@ -508,6 +549,7 @@ async function pullSource(source, sponsor) {
   else rawJobs = payload.jobs || [];
   const jobs = [];
   for (const item of rawJobs) {
+    if(source.ids&&!source.ids.has(String(item.id)))continue;
     const fields = source.kind === "greenhouse" ? {
       id: item.id,
       title: item.title,
@@ -892,7 +934,7 @@ function postingWindow(now=Date.now()){
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
 const cacheKey='sponsorpath-uk50-v3';
-const collectorVersion='sponsorship-safe-2026-12-25';
+const collectorVersion='direct-uk-2026-12-25-v1';
 let inflight;
 async function refresh(){
   let previous, cache;
