@@ -1754,7 +1754,7 @@ async function queryPortalKit(query,location){
       method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Accept:'application/json'},
       body:JSON.stringify({query,location,atsFilter:'all',tierFilter:'all',provider:'groq',forceRefresh:true}),
       signal:AbortSignal.timeout(115000)
-    }).then(async r=>{if(!r.ok)throw Error('Search unavailable');return r.json()}),
+    }).then(async r=>{if(!r.ok)throw Error('PortalKit response '+r.status);return r.json()}),
     getRegister().catch(()=>null)
   ]);
   if(!Array.isArray(response.jobs))throw Error('Invalid search response');
@@ -1795,9 +1795,10 @@ async function liveSearch(req,res){
   const key=JSON.stringify([query.toLowerCase(),location.toLowerCase()]);
   if(!liveSearches.has(key))liveSearches.set(key,queryPortalKit(query,location).finally(()=>liveSearches.delete(key)));
   try{return res.status(200).json(await liveSearches.get(key))}
-  catch{return res.status(502).json({error:'PortalKit is temporarily unavailable.'})}
+  catch(error){console.error('PortalKit search failed',error.name,error.message);return res.status(502).json({error:'PortalKit is temporarily unavailable.'})}
 }
 module.exports=async function handler(req,res){
+  if(req.method==='GET'&&req.query?.query!==undefined)return liveSearch({body:req.query},res);
   if(req.method==='POST')return liveSearch(req,res);
   if(req.method!=='GET'){res.setHeader('Allow','GET, POST');return res.status(405).json({error:'Method not allowed'})}
   try{
