@@ -929,8 +929,8 @@ function postingWindow(now=Date.now()){
  if(typeof j.publishedAt!=='string'||!/^\d{4}-\d{2}-\d{2}(?:T| |$)/.test(j.publishedAt))return false;
  const stamp=Date.parse(j.publishedAt);return stamp>=lower&&stamp<=now};
 }
-const cacheKey='sponsorpath-uk50-v4';
-const collectorVersion='job-detail-2026-12-25-v2';
+const cacheKey='sponsorpath-uk50-v5';
+const collectorVersion='portalkit-5c6ef68-v1';
 let inflight;
 // Cache the text separately so opening a listing never triggers another board crawl.
 async function splitDescriptions(result,cache){
@@ -1325,7 +1325,7 @@ const enterpriseBoards=[
   ['Avature','Macquarie','finance','https://careers.macquarie.com/en_US/careers/SearchJobs']
 ];
 
-const portalIT=/solution design|analyst|analytics|informatics|data|developer|software|devops|platform engineer|architect|technolog|cloud|cyber|systems? engineer|security engineer|machine learning|business intelligence|IT support|Power BI|QA engineer|programmer|full.stack|front.end|back.end|site reliability|test engineer|digital|SAP |Python|Java |graduate engineer/i;
+const portalIT=/robotics|mechanical engineer|service ?now|solution design|analyst|analytics|informatics|data|developer|software|devops|platform engineer|architect|technolog|cloud|cyber|systems? engineer|security engineer|machine learning|business intelligence|IT support|Power BI|QA engineer|programmer|full.stack|front.end|back.end|site reliability|test engineer|digital|SAP |Python|Java |graduate engineer/i;
 const portalUK=s=>/\b(?:United Kingdom|Great Britain|GBR?|UK|England|Scotland|Wales|Northern Ireland)\b/i.test(s)||(!/\b(?:USA|Canada|Ontario|Australia|MA|TX|US|India|Ireland|Singapore|France|Germany|Poland|Spain|Romania|China|Philippines)\b/i.test(s)&&inUk(s));
 const portalOrder=(a,b)=>Number(/data analyst|graduate|junior|early career|apprentice|entry.level|intern\b/i.test(b.title))-Number(/data analyst|graduate|junior|early career|apprentice|entry.level|intern\b/i.test(a.title));
 function jobSchema(html){
@@ -1408,7 +1408,7 @@ async function fromOracle(site,register){
     const data=await read('recruitingCEJobRequisitions',request,'&expand=requisitionList');
     return data.items?.[0]?.requisitionList;
   };
-  const pages=await Promise.allSettled([search(''),search(term)]);
+  const pages=await Promise.allSettled([search(''),search(crawlerSites.includes(site)?'United Kingdom':term)]);
   const lists=pages.map(p=>p.value).filter(Array.isArray);
   if(!lists.length&&site[1]!=='JPMorgan Chase')throw Error('No public requisition list');
   const rows=[...new Map(lists.flat().map(j=>[j.Id,j])).values()];
@@ -1517,8 +1517,133 @@ async function publicPortals(register){
   return out;
 }
 
+
+// Adapted from mihardik9/uk-job-crawler- @ 5c6ef68, server.ts and seedSources.ts.
+// These are fixed employer feeds. Microsoft and JPMorgan already run in publicPortals.
+const crawlerSites=[
+  ["Workday","Salesforce","tech","https://salesforce.wd12.myworkdayjobs.com/External_Career_Site"],
+  ["Workday","Capital One","finance","https://capitalone.wd12.myworkdayjobs.com/Capital_One"],
+  ["Workday","Pfizer","health","https://pfizer.wd1.myworkdayjobs.com/PfizerCareers"],
+  ["Workday","Workday Inc","tech","https://workday.wd5.myworkdayjobs.com/Workday"],
+  ["Workday","Adobe","tech","https://adobe.wd5.myworkdayjobs.com/external_experienced"],
+  ["Workday","NVIDIA","tech","https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite"],
+  ["Workday","Thermo Fisher","health","https://thermofisher.wd5.myworkdayjobs.com/ThermoFisherCareers"],
+  ["Workday","Accenture","consulting","https://accenture.wd103.myworkdayjobs.com/AccentureCareers"],
+  ["Oracle Cloud HCM","BNY Mellon","finance","https://eofe.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001"],
+  ["Oracle Cloud HCM","Oracle Corp","tech","https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_45001"],
+  ["Oracle Cloud HCM","Honeywell","engineering","https://ibqbjb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1"],
+  ["Oracle Cloud HCM","Emerson","engineering","https://hdjq.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1"],
+  ["Eightfold","Citi","finance","https://citi.eightfold.ai/careers",null,"citi.com"],
+  ["Eightfold","Morgan Stanley","finance","https://morganstanley.eightfold.ai/careers",null,"morganstanley.com"],
+  ["Eightfold","Qualcomm","tech","https://careers.qualcomm.com/careers",null,"qualcomm.com"],
+  ["Eightfold","PayPal","finance","https://paypal.eightfold.ai/careers",null,"paypal.com"],
+  ["Eightfold","Eaton","engineering","https://eaton.eightfold.ai/careers",null,"eaton.com"],
+  ["Eightfold","SLB","engineering","https://slb.eightfold.ai/careers",null,"slb.com"],
+  ["Eightfold","Dexcom","health","https://dexcom.eightfold.ai/careers",null,"dexcom.com"],
+  ["SmartRecruiters","Western Digital","tech","https://jobs.smartrecruiters.com/WesternDigital"],
+  ["SmartRecruiters","Avery Dennison","engineering","https://jobs.smartrecruiters.com/AveryDennison"],
+  ["Amazon Jobs","Amazon","retail","https://www.amazon.jobs/en/locations/united-kingdom"],
+  ["Goldman Sachs Careers","Goldman Sachs","finance","https://higher.gs.com/roles"],
+  ["Google Careers","Google","tech","https://www.google.com/about/careers/applications/jobs/"],
+  ["Netflix Careers","Netflix","media","https://explore.jobs.netflix.net/careers"]
+];
+function crawlerDate(value){
+  if(!value)return null;
+  if(typeof value==='number')return parseDeadline(value)?.slice(0,10);
+  const raw=String(value).replace(/^posted:\s*/i,'');
+  if(!/\b20\d{2}\b/.test(raw))return null;
+  const ms=Date.parse(raw);
+  return Number.isFinite(ms)?new Date(ms).toISOString().slice(0,10):null;
+}
+async function crawlerFeed(site,register){
+  const [platform,name,sector,home,,domain]=site, origin=new URL(home).origin;
+  if(platform==='Workday')return fromWorkday(site,register);
+  if(platform==='Oracle Cloud HCM')return fromOracle(site,register);
+  if(platform==='SmartRecruiters'){
+    const source={kind:'smart',board:home.split('/').pop(),sector,employer:name,careerUrl:home,agency:false,legalNames:[name]};
+    return (await pullSource(source,findSponsor(source,register))).filter(j=>j.description&&portalIT.test(j.title));
+  }
+  const json=async(url,options)=> (await boardRequest(url,options)).json();
+  const rows=[];
+  function add(path,pattern,row){
+    if(!path||!row.title||!portalIT.test(row.title)||!row.location||!portalUK(row.location))return;
+    let u;try{u=new URL(path,origin)}catch{return}
+    if(u.origin!==origin||u.username||u.password||!pattern.test(u.pathname))return;
+    rows.push({...row,url:origin+u.pathname});
+  }
+  if(name==='Amazon'){
+    const params=new URLSearchParams({'normalized_country_code[]':'GBR',base_query:'',loc_query:'',offset:'0',result_limit:'100',sort:'recent'});
+    const data=await json(origin+'/en/search.json?'+params);
+    for(const x of data.jobs||[]){
+      if(!/^(GBR?|United Kingdom|UK)$/i.test(x.country_code||x.country))continue;
+      add(x.job_path,/^\/en\/jobs\/\d+(?:\/|$)/,{title:x.title,location:[x.city,'UK'].filter(Boolean).join(', '),posted:crawlerDate(x.posted_date),
+        description:[x.description||x.description_short,x.basic_qualifications,x.preferred_qualifications].filter(Boolean).join(' ')});
+    }
+  }else if(name==='Goldman Sachs'){
+    const body={operationName:'GetRoles',variables:{searchQueryInput:{page:{pageSize:50,pageNumber:0},sort:{sortStrategy:'POSTED_DATE',sortOrder:'DESC'},
+      filters:[{filterCategoryType:'LOCATION',filters:[{filter:'United Kingdom'}]}],experiences:['PROFESSIONAL']}},query:'query GetRoles($searchQueryInput: RoleSearchQueryInput!) { roleSearch(searchQueryInput: $searchQueryInput) { totalCount items { roleId corporateTitle jobTitle jobFunction lastPostedDate createdDate shortDescription locations { primary city country } division } } }'};
+    const data=await json('https://api-higher.gs.com/gateway/api/v1/graphql',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!data.data?.roleSearch)throw Error('No role search response');
+    for(const x of data.data.roleSearch.items||[]){
+      const loc=x.locations?.find(l=>/^United Kingdom$/i.test(l.country));
+      if(loc)add('/roles/'+String(x.roleId).split('_')[0],/^\/roles\/\d+$/,{title:x.jobTitle,location:[loc.city,'UK'].filter(Boolean).join(', '),description:x.shortDescription,posted:crawlerDate(x.createdDate||x.lastPostedDate)});
+    }
+  }else if(name==='Google'){
+    const xml=await fetchText(home+'feed.xml',12000);
+    const tag=(s,t)=>clean((s.match(new RegExp('<'+t+'>([\\s\\S]*?)</'+t+'>','i'))?.[1]||'').replace(/<!\[CDATA\[|\]\]>/g,''));
+    for(const block of xml.split('<job>').slice(1)){
+      const loc=[...block.matchAll(/<location>([\s\S]*?)<\/location>/gi)].find(m=>/^(UK|GBR?|United Kingdom|England|Scotland|Northern Ireland|Wales)$/i.test(tag(m[1],'country')));
+      if(!loc)continue;
+      add(tag(block,'url'),/^\/(?:about\/)?careers\/applications\/jobs\/results\/\d+/,{title:tag(block,'title'),location:[tag(loc[1],'city'),'UK'].filter(Boolean).join(', '),
+        description:tag(block,'description'),posted:crawlerDate(tag(block,'published').slice(0,10)),type:tag(block,'jobtype')});
+    }
+  }else{
+    const netflix=name==='Netflix';
+    const params=new URLSearchParams({domain:domain||'netflix.com',location:'United Kingdom',query:'',start:'0',num:'25'});
+    const data=await json(origin+(netflix?'/api/apply/v2/jobs?':'/api/pcsx/search?')+params);
+    for(const x of (netflix?data.positions:data.data?.positions)||[]){
+      const location=[x.location].concat(x.locations||[],x.standardizedLocations||[]).find(l=>typeof l==='string'&&/\b(?:United Kingdom|UK|England|Scotland|Wales|Northern Ireland|GBR?)\b/i.test(l));
+      add(x.positionUrl||x.canonicalPositionUrl||('/careers/job/'+x.id),/^\/(?:careers|jobs)\/(?:job\/)?\d+(?:\/|$)/,
+        {title:x.name,location,posted:crawlerDate(x.postedTs),description:x.description,position:x.id});
+    }
+  }
+  const picked=rows.sort(portalOrder).slice(0,36);
+  return portalDetails(picked,async row=>{
+    let post={};
+    if(!row.description||!row.posted){
+      if(domain&&/^\d+$/.test(row.position)){
+        const data=await json(origin+'/api/pcsx/position_details?'+new URLSearchParams({domain,position_id:row.position}));
+        const p=data.data?.position||data.data;
+        if(!p||p.isClosed||p.isActive===false)return null;
+        row.description=p.description;
+        row.posted=row.posted||crawlerDate(p.postedTs);
+      }else{
+        post=jobSchema(await (await boardRequest(row.url)).text());
+        if(!post.description)return null;
+      }
+    }
+    return portalJob(site,register,row.url,post,row);
+  });
+}
+async function crawlEmployers(register){
+  const queue=crawlerSites.slice(),outcomes=[];
+  const worker=async()=>{
+    while(queue.length){
+      const site=queue.shift();
+      const source={kind:site[0],employer:site[1],board:site[3],portal:true};
+      try{
+        const jobs=await crawlerFeed(site,register);
+        outcomes.push({source,jobs:jobs.map(j=>({...j,crawler:'PortalKit'}))});
+      }catch(e){outcomes.push({source,jobs:[],error:e.message.slice(0,90)})}
+    }
+  };
+  await Promise.all(Array.from({length:10},worker));
+  return outcomes;
+}
+
 async function collect(){
     const register = await getRegister().catch(()=>({sponsors:new Map(),unavailable:true}));
+    const kitResults=crawlEmployers(register.sponsors);
     const portalResults=publicPortals(register.sponsors).catch(()=>[]);
     const nhs=trusts(register.sponsors).catch(e=>({jobs:[],stats:{errors:[e.message]}}));
     const extra=discover(register.sponsors).catch(()=>({sources:[],checked:0,pages:0}));
@@ -1563,6 +1688,15 @@ async function collect(){
       additions.push(...o.jobs);
     }
     const jobs=mergeDirect(trust.jobs.filter(recent).concat(outcomes.filter(o=>!o.source.initial).flatMap(o=>o.jobs)),additions);
+    const kit=await kitResults;
+    const knownIds=new Set(jobs.filter(j=>j.employer==='Amazon').map(j=>j.applyUrl.match(/\/job\/(\d+)/)?.[1]).filter(Boolean));
+    for(const row of kit){
+      row.jobs=row.jobs.filter(j=>j&&recent(j)&&!(j.employer==='Amazon'&&knownIds.has(j.applyUrl.match(/\/jobs\/(\d+)/)?.[1])));
+      const start=jobs.length;
+      mergeDirect(jobs,row.jobs);
+      row.jobs=jobs.slice(start);
+    }
+    outcomes.push(...kit);
     const unique = [...new Map(jobs.map((job) => [job.platform==='Oracle Taleo'?job.applyUrl:job.applyUrl.split(/[?#]/)[0].replace(/\/$/,''), job])).values()]
       .sort((a, b) => (b.publishedAt || b.updatedAt || "").localeCompare(a.publishedAt || a.updatedAt || ""));
     const issues = outcomes.filter((item) => item.error).map((item) => ({
@@ -1570,8 +1704,8 @@ async function collect(){
       message: item.error,
     }));
     return {
-      collectorVersion,watchlist:checkWatchlist(outcomes,trust),portalHealth,
-      sampledSources:[...new Set([...enterpriseBoards.map(site=>site[1]),...outcomes.filter(o=>['smart','public'].includes(o.source.kind)||o.source.initial).map(o=>o.source.employer)])],
+      collectorVersion,crawler:{sources:kit.length,readable:kit.filter(o=>!o.error).length},watchlist:checkWatchlist(outcomes,trust),portalHealth,
+      sampledSources:[...new Set([...crawlerSites.map(site=>site[1]),...enterpriseBoards.map(site=>site[1]),...outcomes.filter(o=>['smart','public'].includes(o.source.kind)||o.source.initial).map(o=>o.source.employer)])],
       truncated:unique.length>2300,
       discovery:{checked:discovery.checked,pages:discovery.pages,boards:added.length},
       registerAvailable:!register.unavailable,nhs:trust.stats,jobs: unique.sort((a,b)=>Number(b.platform==="Jobs Go Public")-Number(a.platform==="Jobs Go Public")||Number(tech.test(b.title))-Number(tech.test(a.title))||Number(/^(Entry route|Minimum)/.test(b.level))-Number(/^(Entry route|Minimum)/.test(a.level))).slice(0,2300),
