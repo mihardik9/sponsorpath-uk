@@ -1745,8 +1745,61 @@ async function collect(previous){
       issues,
     };
 }
+
+// Use the same deployed search as PortalKit. Never forward CVs, cookies or local filters.
+const liveSearches=new Map();
+async function queryPortalKit(query,location){
+  const [response,register]=await Promise.all([
+    fetch('https://portalkit-uk-beige.vercel.app/api/search-jobs',{
+      method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Accept:'application/json'},
+      body:JSON.stringify({query,location,atsFilter:'all',tierFilter:'all',provider:'groq',forceRefresh:true}),
+      signal:AbortSignal.timeout(115000)
+    }).then(async r=>{if(!r.ok)throw Error('Search unavailable');return r.json()}),
+    getRegister().catch(()=>null)
+  ]);
+  if(!Array.isArray(response.jobs))throw Error('Invalid search response');
+  const boards={workday:'Workday',amazon:'Amazon Jobs',oracle:'Oracle Cloud HCM',successfactors:'SAP SuccessFactors',icims:'iCIMS',playwright:'Employer careers'};
+  const jobs=[],seen=new Set(),now=ukTime(Date.now());
+  for(const row of response.jobs){
+    if(!row?.title||!row.company||!row.applyUrl)continue;
+    let url;
+    try{url=new URL(row.applyUrl)}catch{continue}
+    if(url.protocol!=='https:'||url.username||url.password||seen.has(url.href))continue;
+    const title=clean(row.title),employer=clean(row.company),description=clean(row.snippet||'');
+    const closing=deadlineFor(row,description);
+    if(!title||!employer||(closing&&closing<=now))continue;
+    seen.add(url.href);
+    const sponsor=register&&findSponsor({legalNames:[employer]},register.sponsors);
+    const evidence=sponsorshipEvidence(description);
+    const publishedAt=parseDeadline(row.postedDateIso)?.slice(0,10)||null;
+    const platform=url.hostname==='jobs.smartrecruiters.com'?'SmartRecruiters':boards[row.ats]||'Employer careers';
+    const locationText=clean(row.location||'Location not supplied');
+    jobs.push({
+      id:'live:'+url.href,live:true,crawler:'PortalKit',applyUrl:url.href,sourceUrl:url.href,
+      title,employer,description,platform,location:locationText,publishedAt,closing,
+      ...details(title,description,locationText,''),level:level(title,description),
+      employmentType:employmentType('',title,description),salary:'See original advert',
+      evidence,evidenceQuote:evidence==='silent'?'':findEvidenceQuote(description,evidence),
+      licence:sponsor?'matched':'unknown',sponsorEntity:sponsor?.name||null,
+      sponsorRating:sponsor?.ratings.join('; ')||'',sponsorRoute:sponsor?.routes.join('; ')||''
+    });
+  }
+  const feeds=response.sourceBreakdown||[];
+  return {jobs,raw:response.jobs.length,sources:feeds.length,limited:feeds.filter(f=>!f.ok).length};
+}
+async function liveSearch(req,res){
+  res.setHeader('Cache-Control','no-store');
+  const query=typeof req.body?.query==='string'?req.body.query.trim():'';
+  const location=(typeof req.body?.location==='string'?req.body.location.trim():'')||'United Kingdom';
+  if(!query||query.length>250||location.length>150)return res.status(400).json({error:'Check search text and location.'});
+  const key=JSON.stringify([query.toLowerCase(),location.toLowerCase()]);
+  if(!liveSearches.has(key))liveSearches.set(key,queryPortalKit(query,location).finally(()=>liveSearches.delete(key)));
+  try{return res.status(200).json(await liveSearches.get(key))}
+  catch{return res.status(502).json({error:'PortalKit is temporarily unavailable.'})}
+}
 module.exports=async function handler(req,res){
-  if(req.method!=='GET'){res.setHeader('Allow','GET');return res.status(405).json({error:'Method not allowed'})}
+  if(req.method==='POST')return liveSearch(req,res);
+  if(req.method!=='GET'){res.setHeader('Allow','GET, POST');return res.status(405).json({error:'Method not allowed'})}
   try{
     if(req.query?.detail!==undefined)return readDescription(String(req.query.detail),res);
     if(!inflight)inflight=refresh().finally(()=>{inflight=null});
