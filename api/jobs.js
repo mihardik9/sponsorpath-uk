@@ -1753,20 +1753,25 @@ const portalHosts=new Set(["accenture.wd103.myworkdayjobs.com","adobe.wd5.mywork
 const portalNames={
   'Amazon':'Amazon UK Services Ltd','Amazon Operations':'Amazon UK Services Ltd','AWS':'Amazon Web Services UK Ltd',
   'BT Group':'British Telecommunications plc','EY':'Ernst & Young LLP','PwC':'PricewaterhouseCoopers LLP',
-  'Deloitte':'Deloitte LLP','Barclays':'Barclays Bank plc','Citi':'Citibank N.A.','Goldman Sachs':'Goldman Sachs International',
+  'Deloitte':'Deloitte LLP','Barclays':'Barclays Bank plc','Citi':'Citigroup Global Markets Limited','Goldman Sachs':'Goldman Sachs International',
   'Morgan Stanley':'Morgan Stanley & Co. International plc','Capgemini':'Capgemini UK plc',
   'Capital One':'Capital One (Europe) plc','Standard Chartered':'Standard Chartered Bank',
   'Microsoft':'Microsoft Limited','LSEG':'London Stock Exchange Group plc','BP':'BP International Limited',
   'Wise':'Wise Payments Limited','Wipro':'Wipro Limited','Google DeepMind':'DeepMind Technologies Limited',
   'NTT DATA':'NTT DATA UK Limited','Salesforce':'salesforce.com EMEA Limited','Workday Inc':'Workday (UK) Limited',
   'Oracle Corp':'Oracle Corporation UK Limited','Jaguar Land Rover':'Jaguar Land Rover Limited',
+  'ASOS':'ASOS.com Limited','Primark':'Primark Stores Limited','Bosch Group':'Robert Bosch Limited',
+  'SGS':'SGS United Kingdom Limited','Nestlé':'Nestle UK Limited','Novartis':'Novartis Pharmaceuticals UK Limited',
+  'QinetiQ':'QinetiQ Limited','Philips':'Philips Electronics UK Limited','Atos':'Atos IT Services UK Limited',
+  'Leeds Teaching Hospitals':'The Leeds Teaching Hospitals NHS Trust','Public Health Wales':'Public Health Wales NHS Trust',
   'BDO':'BDO LLP','Mastercard':'Mastercard UK Management Services Limited','Cognizant':'Cognizant Technology Solutions UK Limited'
 };
 function portalSponsor(employer,register){
   if(!register)return null;
   const name=employer.replace(/^NHS UK — /,'').replace(/ UK$/,'').trim();
   const names=[employer, name,portalNames[name],name+' UK Limited',name+' Limited',name+' plc',name+' LLP'].filter(Boolean);
-  const legalNames=names.flatMap(n=>[n,n.replace(/ Limited$/i,' Ltd'),n.replace(/ Ltd$/i,' Limited')]);
+  if(employer.startsWith('NHS UK — '))names.push(name.replace(/ \([^()]+\)$/,''),name+' NHS Trust','The '+name+' NHS Trust');
+  const legalNames=names.flatMap(n=>[n,n.replace(/ Limited$/i,' Ltd'),n.replace(/ Ltd$/i,' Limited'),n.replace(/&/g,'and'),n.replace(/ LLP$/,' L.L.P.')]);
   return findSponsor({legalNames},register.sponsors);
 }
 function advertEvidence(text){
@@ -1838,7 +1843,17 @@ async function fetchAdvert(raw){
       if(text.length>180)return text;
     }
   }catch{}
-  return advertText(await (await get(u.href)).text());
+  if(host==='beta.jobs.nhs.uk'||host==='www.jobs.nhs.uk'){
+    const html=await (await get('https://www.jobs.nhs.uk'+path)).text();
+    const body=clean(html).split(/Job summary/i)[1]?.split(/Employer details|Employer's website|For questions about the job/i)[0];
+    return body?.length>300?body:advertText(html);
+  }
+  const html=await (await get(u.href)).text();
+  if(host==='apply.deloitte.co.uk'){
+    const body=clean(html).split(/Job description/i)[1]?.split(/Share this job|Back to jobs/i)[0];
+    if(body?.length>300)return body;
+  }
+  return advertText(html);
 }
 async function readAdvert(key,res){
   try{
