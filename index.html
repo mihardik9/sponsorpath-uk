@@ -554,14 +554,16 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       liveStatus.textContent='Searching live on PortalKit… Showing available local matches meanwhile.';
       render();
       try{
-        const res=await fetch('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,location}),signal:request.signal});
-        if(!res.ok)throw Error();
+        const res=await fetch('/api/jobs?'+new URLSearchParams({query,location}),{cache:'no-store',signal:request.signal});
+        if(!res.ok)throw Error("Search returned "+res.status);
         const data=await res.json();
         if(pending!==request)return;
+        if(!Array.isArray(data.jobs)||!Number.isFinite(data.raw))throw Error('Unexpected search response');
         liveRows=data.jobs;liveReady=true;mergeResults();
         liveStatus.textContent='PortalKit returned '+data.raw+' results before filters and duplicate removal.'+(data.limited?' '+data.limited+' sources unavailable.':'');
-      }catch{
+      }catch(error){
         if(pending!==request)return;
+        console.warn('Live search failed',error.message);
         liveStatus.textContent='PortalKit unavailable. Showing local matches only. Press Search to retry.';
       }finally{
         if(pending===request){pending=null;render()}
