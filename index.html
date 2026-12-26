@@ -317,7 +317,7 @@ function postingWindow(now=Date.now()){
           getAdvert(job.advertKey).then(data=>{
             if(!desc.isConnected)return;
             if(!data?.description){fallback();showEvidence(job,false);return}
-            for(const target of [job,state.jobs.find(j=>j.applyUrl===job.applyUrl),liveRows.find(j=>j.advertKey===job.advertKey)]){
+            for(const target of [job,state.jobs.find(j=>j.applyUrl===job.applyUrl),liveRows.find(j=>j.advertKey===job.advertKey),expansion.find(j=>j.advertKey===job.advertKey)]){
               if(target)Object.assign(target,{description:data.description,evidence:data.evidence,evidenceQuote:data.evidenceQuote});
             }
             showEvidence(data,true);
@@ -759,7 +759,7 @@ return {rankJob,additive,identity};})();
 
 
 
-      list.scrollTop=0;
+      if(!keep)list.scrollTop=0;
       $('result-count').textContent=jobs.length.toLocaleString('en-GB')+(jobs.length===1?' job':' jobs');
       $('show-jobs').textContent='Show '+$('result-count').textContent;
       if(!jobs.length&&pending){list.innerHTML='<div class="empty">Checking employer portals…</div>';return}

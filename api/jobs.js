@@ -1819,7 +1819,7 @@ async function fetchAdvert(raw){
   if(u.protocol!=='https:'||u.username||u.password||u.port||(!portalHosts.has(host)&&!/(?:^|\.)(?:myworkdayjobs\.com|myworkdaysite\.com|oraclecloud\.com|icims\.com|successfactors\.(?:com|eu)|eightfold\.ai|taleo\.net|avature\.net|dayforce(?:hcm)?\.com|csod\.com|phenom(?:people)?\.com)$/.test(host)))return '';
   const get=async url=>{
     const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(7500),headers:{Accept:'application/json, text/html;q=0.9','Accept-Language':'en-GB,en;q=0.9'}});
-    if(!r.ok)throw Error('Advert unavailable');
+    if(!r.ok)throw Error('Advert unavailable '+r.status);
     return r;
   };
   try{
@@ -1829,6 +1829,10 @@ async function fetchAdvert(raw){
       const sections=data.jobAd?.sections;
       const text=clean(Object.values(sections||{}).map(s=>[s.title,s.text].filter(Boolean).join(' ')).join(' '));
       if(text.length>180)return text;
+    }
+    if(host==='wd3.myworkdaysite.com'&&(m=path.match(/\/recruiting\/([\w-]+)\/([\w.-]+)(\/job\/.+)$/))){
+      const data=await (await get('https://'+m[1]+'.wd3.myworkdayjobs.com/wday/cxs/'+m[1]+'/'+m[2]+m[3])).json();
+      return clean(data.jobPostingInfo?.jobDescription||'');
     }
     if(host.endsWith('.myworkdayjobs.com')&&(m=path.match(/^\/(?:[a-z]{2}-[A-Z]{2}\/)?([^/]+)(\/job\/.+)$/))){
       const endpoint=u.origin+'/wday/cxs/'+host.split('.')[0]+'/'+m[1]+m[2].replace(/\/apply\/?$/,'');
@@ -1865,14 +1869,14 @@ async function readAdvert(key,res){
     const k='pk-body-'+require('node:crypto').createHash('sha256').update(url).digest('hex');
     let description=await cache.get(k);
     if(!description){
-      const page=feed.length>1800?'':await fetchAdvert(url).catch(()=>'');
+      const page=feed.length>1800?'':await fetchAdvert(url).catch(e=>{console.warn('Advert fetch',new URL(url).host,e.message);return ''});
       description=(page.length>feed.length?page:feed).slice(0,36000);
-      if(description.length<180)throw Error();
+      if(description.length<180)throw Error('Short advert '+new URL(url).host);
       await cache.set(k,description,{ttl:3600}).catch(()=>{});
     }
     res.setHeader('Cache-Control','private, max-age=900');
     return res.status(200).json({description,...advertEvidence(description)});
-  }catch{return res.status(404).json({error:'Advert unavailable'})}
+  }catch(e){console.warn('Advert detail',e.message);return res.status(404).json({error:'Advert unavailable'})}
 }
 let registerPromise,registerUntil=0;
 function liveRegister(){
