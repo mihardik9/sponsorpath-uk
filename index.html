@@ -737,7 +737,7 @@ return {rankJob,additive,identity};})();
     function render(page=1,keep=false,through=page){
       const retained=keep&&detail.querySelector('h2'),scroll=list.scrollTop;
       const anchor=keep&&[...list.querySelectorAll('.job')].find(c=>c.getBoundingClientRect().bottom>list.getBoundingClientRect().top);
-      const oldY=anchor?.getBoundingClientRect().top;
+      const oldY=anchor?anchor.getBoundingClientRect().top:0;
       if(typeof page!=='number')page=through=1;
 
 
