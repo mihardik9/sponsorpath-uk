@@ -62,7 +62,7 @@ body{margin:0;background:#f3f5f7}
 .nav #cv-toggle{background:white;border:0;color:var(--blue);padding-inline:3px}
 .shell.hero{padding-block:8px;margin:0 auto;background:white;border:0;border-radius:0;box-shadow:0 0 0 100vmax white;clip-path:inset(0 -100vmax)}
 .main-picks{display:flex;align-items:center;gap:8px;margin:0}
-.main-picks .pick{display:block;flex:0 1 auto}
+.main-picks .pick{display:block;flex:0 1 auto;position:relative}
 .main-picks .pick span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .main-picks select,#more{border:1px solid #aebac4;background:white;color:#304254;min-height:34px;height:34px;max-width:165px;width:100%;padding:4px 9px;font:600 13px system-ui;border-radius:20px}
 .main-picks #quick{background:#0a7356;color:white;border-color:#0a7356;max-width:180px}
@@ -135,7 +135,7 @@ body:has(dialog[open]){overflow:hidden}
 .nav .field span{display:none}
 .nav .field input{font-size:13px}
 .shell.hero{padding:4px 10px 7px}
-.main-picks{gap:5px;overflow-x:auto;scrollbar-width:thin}
+.main-picks{position:relative;contain:layout;max-width:100%;gap:5px;overflow-x:auto;scrollbar-width:thin}
 .main-picks .pick{flex:none}
 .main-picks select,.main-picks #quick{max-width:132px;font-size:12px;height:32px;min-height:32px}
 #more{position:sticky;right:0;order:10;flex:none;font-size:12px;background:white;box-shadow:0 0 0 4px white;padding:5px 10px}
