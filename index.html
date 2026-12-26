@@ -277,7 +277,7 @@ function postingWindow(now=Date.now()){
       const card=[...list.querySelectorAll('.job')].find(c=>c.dataset.url===selectedUrl);
       if(!card)return;
       detail.replaceChildren();
-      const back=document.createElement('button');back.className='secondary detail-back';back.textContent='← Back to jobs';back.onclick=()=>{workspace.classList.remove('detail-open');card.querySelector('.job-select').focus({preventScroll:true});};detail.append(back);
+      const back=document.createElement('button');back.className='secondary detail-back';back.textContent='← Back to jobs';back.onclick=()=>{workspace.classList.remove('detail-open');([...list.querySelectorAll('.job')].find(c=>c.dataset.url===selectedUrl)?.querySelector('.job-select')||list).focus({preventScroll:true});};detail.append(back);
       const copy=card.cloneNode(true);copy.removeAttribute('class');copy.removeAttribute('data-url');
       const heading=copy.querySelector('h3');const title=document.createElement('h2');title.textContent=job.title;heading.replaceWith(title);
       const desc=copy.querySelector('.job-description')||document.createElement('div');
@@ -506,7 +506,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
           (!exp||(exp==='early'?early(j):exp===j.level))&&
           (!j.reviewUntil||Date.parse(j.reviewUntil)>Date.now())&&(!j.closing||now<j.closing)&&(!age||(age==="months"?!!j.publishedAt&&recentDate(j):Date.parse(j.publishedAt)>=Date.now()-age*86400000))&&
           eligible(j);
-      });if(counts)return found;return found.map(j=>({...j,cv:matchScore(j),score:(query&&j.title.toLowerCase().includes(query.toLowerCase())?20:0)}))
+      });if(counts)return found;return found.map(j=>({...j,cv:matchScore(j),score:query?discoveryTools.rankJob(j,query+' '+skill):0}))
         .sort((a,b)=>(order==='closing'&&(a.closing||'9999').localeCompare(b.closing||'9999'))||(!order&&b.score-a.score)||((order==='early'||(!order&&!query))&&rank(a)-rank(b))||(order!=='recent'&&((b.cv?.score||0)+b.score-(a.cv?.score||0)-a.score))||
           (Date.parse(b.publishedAt||b.activityAt)||0)-(Date.parse(a.publishedAt||a.activityAt)||0)||(Date.parse(b.activityAt||b.updatedAt)||0)-(Date.parse(a.activityAt||a.updatedAt)||0));
     }
@@ -573,6 +573,72 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       $('coverage').textContent+=' · NHS trust adverts ('+state.jobs.filter(j=>j.platform==='NHS trusts').length+')';
     }
 
+    const discoveryTools=(()=>{
+const norm=v=>String(v||'').toLowerCase().replace(/[^a-z0-9+#]+/g,' ').trim();
+const groups=[
+ ['software engineer','software developer','software development engineer','backend engineer','full stack engineer','frontend engineer','application developer','programmer'],
+ ['data analyst','analytics analyst','insight analyst','insights analyst','reporting analyst','bi analyst','business intelligence analyst'],
+ ['data engineer','etl developer','analytics engineer','data platform engineer','big data engineer'],
+ ['business analyst','business systems analyst','business analysis','business process analyst'],
+ ['devops','dev ops','site reliability engineer','sre','platform engineer','cloud infrastructure engineer'],
+ ['cyber security analyst','cybersecurity analyst','information security analyst','security operations analyst','soc analyst','cyber analyst'],
+ ['data scientist','data science','machine learning engineer','ml engineer','applied scientist'],
+ ['mechanical engineer','mechanical design engineer','mechanical engineering'],
+ ['robotics engineer','robotics software engineer','robotics developer'],
+ ['risk analyst','credit risk','risk analytics','operational risk','financial risk'],
+ ['financial analyst','finance analyst','fp a analyst'],['cloud engineer','cloud platform engineer','aws engineer','azure engineer'],
+ ['qa engineer','test engineer','sdet','quality assurance engineer'],['servicenow','service now'],
+ ['sap consultant','sap functional consultant','sap technical consultant','sap specialist'],
+ ['graduate','junior','entry level','apprentice','trainee','internship']
+];
+const skills=['java python javascript sql api apis git cloud','sql excel powerbi tableau python reporting','sql python spark kafka airflow etl databricks','','aws azure docker kubernetes terraform linux cicd'];
+function includesTerm(s,w){return (' '+s+' ').includes(' '+w+' ')}
+function relevant(j,q){
+ const t=norm(j.title), role=norm(q),words=role.split(' ');
+ if(!role||words.every(w=>includesTerm(t,w)||includesTerm(t,w+'s'))||norm(j.company)===role)return true;
+ if(/^(java|python) developer$/.test(role))return includesTerm(t,words[0])&&/engineer|developer|programmer/.test(t);
+ return groups.some(g=>g.includes(role)&&g.some(w=>includesTerm(t,w)));
+}
+function rankJob(j,q){
+ const t=norm(j.title),s=norm(t+' '+(j.description||j.snippet||'')).replace(/power bi/g,'powerbi').replace(/ci cd/g,'cicd'),role=norm(q).replace(/power bi/g,'powerbi').replace(/ci cd/g,'cicd');
+ const explicit=role.split(' ').filter(w=>includesTerm(skills.join(' ')+' react node angular servicenow sap',w));
+ const group=groups.findIndex(g=>g.some(w=>includesTerm(role,w)));
+ return explicit.reduce((n,w)=>n+(includesTerm(t,w)?2000:includesTerm(s,w)?1000:0),0)+(t===role?500:includesTerm(t,role)?250:relevant(j,q)?120:0)+(skills[group]||'').split(' ').filter(w=>w&&includesTerm(s,w)).length*5;
+}
+function identity(j){
+ const u=new URL(j.applyUrl);u.hash='';
+ for(const k of [...u.searchParams.keys()])if(/^(utm_|source$|ref$|referrer$|tracking|lang(uage)?$|locale$|src$|gh_src$|trid$|iis|campaign|cid$|gclid$|fbclid$)/i.test(k))u.searchParams.delete(k);
+ u.searchParams.sort();
+ const path=decodeURI(u.pathname).replace(/\/(?:[a-z]{2}[-_][a-z]{2})(?=\/)/ig,'').replace(/\/(?:apply\/?)?$/i,'');
+ const company=norm(j.company||j.employer).replace(/ uk$/,'');
+ let employer=company,id=j.reqId;
+ if(/\.myworkday(jobs|site)\.com$/.test(u.hostname)){
+  employer='wd:'+(path.match(/\/recruiting\/([^/]+)/)?.[1]||u.hostname.split('.')[0]);
+  id=path.match(/_([^/_]*\d[^/_]*)$/)?.[1]||id;
+ }else if(u.hostname.endsWith('.oraclecloud.com')){
+  employer='ora:'+u.hostname;id=path.match(/\/job\/([^/]+)/i)?.[1]||id;
+ }else id=id||u.searchParams.get('job')||u.searchParams.get('jobId')||path.match(/\/(\d{4,})(?:\/[^/]+)?$/)?.[1];
+ return {url:u.host+path+u.search,id:id?employer+':'+String(id).toLowerCase():'',fallback:[company,norm(j.title),norm(j.location)].join('|')};
+}
+function additive(base,extra){
+ const jobs=base.slice(),links=new Map(),ids=new Map(),names=new Map();let duplicates=0;
+ function key(j){try{return identity(j)}catch{return {url:j.applyUrl}}}
+ function remember(k,i){links.set(k.url,i);if(k.id)ids.set(k.id,i);else if(k.fallback)names.set(k.fallback,i)}
+ jobs.forEach((j,i)=>remember(key(j),i));
+ for(const j of extra){
+  const k=key(j),i=(k.id?ids.get(k.id):names.get(k.fallback))??links.get(k.url);
+  if(i===undefined||(k.id&&key(jobs[i]).id&&k.id!==key(jobs[i]).id)){remember(k,jobs.length);jobs.push(j);continue}
+  duplicates++;const prev=jobs[i],out={...prev};
+  for(const field of ['publishedAt','postedDateIso','closingDate','closing','annual','mode','minimum','salary','detailKey','advertKey','sponsorEntity','sponsorRating','sponsorRoute','evidenceQuote','reqId'])if((!out[field]||out[field]==='See original advert')&&j[field])out[field]=j[field];
+  for(const f of ['snippet','description'])if((j[f]?.length||0)>(out[f]?.length||0))out[f]=j[f];
+  if(!prev.sponsorEntity&&j.sponsorEntity)out.licence=j.licence;
+  if(prev.evidence==='silent'&&j.evidence)out.evidence=j.evidence;
+  jobs[i]=out;remember(k,i);
+ }
+ return {jobs,duplicates};
+}
+return {rankJob,additive,identity};})();
+    let expansion=[], expansionTask=null, currentPage=1, endPage=1, extraCount=0, mergedDups=0;
     let browseJobs=[],liveRows=[],liveReady=false,pending=null,sourceData={},populated=false;
     const liveStatus=$('live-status');
     function jobKey(j){
@@ -590,16 +656,52 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
         const key=jobKey(j),old=merged.get(key);
         merged.set(key,old?{...old,live:true,crawler:'PortalKit',advertKey:j.advertKey,registerChecked:j.registerChecked,...(!old.sponsorEntity&&j.sponsorEntity?{sponsorEntity:j.sponsorEntity,sponsorRating:j.sponsorRating,licence:j.licence}:{}),description:old.description||j.description,publishedAt:old.publishedAt||j.publishedAt,closing:old.closing||j.closing}:j);
       }
-      state.jobs=[...merged.values()];
+      const baseline=[...merged.values()];
+      if(expansion.length){
+        const combined=discoveryTools.additive(baseline,expansion);
+        state.jobs=combined.jobs;extraCount=combined.jobs.length-baseline.length;mergedDups=combined.duplicates;
+      }else{state.jobs=baseline;extraCount=mergedDups=0}
       const previous=['platform','watch-filter'].map(id=>[id,$(id).value]);
       populate(sourceData);
       if(populated)for(const [id,val] of previous)$(id).value=val;
       populated=true;
     }
     function resetSearch(){
+      expansionTask?.abort();expansionTask=null;expansion=[];stopExtra.hidden=true;
       pending?.abort();pending=null;
       if(liveReady){liveRows=[];liveReady=false;mergeResults()}
       liveStatus.textContent=$('query').value.trim()?'Press Search to include live PortalKit jobs.':'';
+    }
+    const stopExtra=document.createElement('button');
+    stopExtra.type='button';stopExtra.hidden=true;stopExtra.textContent='Stop discovery';stopExtra.className='secondary';
+    liveStatus.after(stopExtra);
+    stopExtra.onclick=()=>{expansionTask?.abort();expansionTask=null;stopExtra.hidden=true;liveStatus.textContent='Discovery stopped · '+extraCount+' unique additions retained.'};
+    async function expandSearch(query,location){
+      const controller=expansionTask=new AbortController();
+      const original=liveRows.length;
+      stopExtra.hidden=false;
+      let failed=0,raw=0,repeats=0,unavailable=0,partial=0;
+      const show=more=>{
+        liveStatus.textContent=original+' initial PortalKit · '+extraCount+' unique additions · '+(mergedDups+repeats)+' duplicates · '+raw+' extra records checked'+
+          (more?' · Checking more employers…':' · Discovery finished')+(unavailable?' · '+unavailable+' source errors':'')+(failed?' · '+failed+' unavailable batches':'')+(partial?' · '+partial+' partial scans':'');
+      };
+      show(true);
+      async function batch(part){
+        try{
+          const r=await fetch('/api/jobs?'+new URLSearchParams({query,location,part:String(part)}),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(part==='direct'?68000:40000)])});
+          if(!r.ok)throw Error();
+          const d=await r.json();if(controller.signal.aborted)return null;
+          if(!Array.isArray(d.jobs))throw Error();
+          unavailable+=d.limited||0;partial+=d.pending||0;raw+=d.raw;repeats+=d.duplicates||0;
+          if(d.jobs.length){
+            expansion.push(...d.jobs);liveReady=true;mergeResults();render(currentPage,true,endPage);
+          }
+          show(true);
+          return d.next;
+        }catch{if(controller.signal.aborted)return null;failed++;return typeof part==='number'&&part<5?part+1:null}
+      }
+      await Promise.all([batch('direct'),(async()=>{let part=0;while(part!=null&&!controller.signal.aborted)part=await batch(part)})()]);
+      if(expansionTask===controller){show(false);expansionTask=null;stopExtra.hidden=true}
     }
     async function runSearch(){
       const query=$('query').value.trim(),location=$('location').value.trim();
@@ -622,21 +724,32 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
         console.warn('Live search failed',error.message);
         liveStatus.textContent='PortalKit unavailable. Showing local matches only. Press Search to retry.';
       }finally{
-        if(pending===request){pending=null;render()}
+        if(pending===request){pending=null;render();expandSearch(query,location)}
       }
     }
     $('query').addEventListener('input',()=>{activeRole='all'});
-    function render(page=1){
-      if(typeof page!=='number')page=1;
+    list.addEventListener('scroll',()=>{
+      if(list.scrollHeight-list.scrollTop-list.clientHeight<90&&endPage*24<Number(list.dataset.total||0)){
+        render(currentPage,true,endPage+1);
+      }
+    },{passive:true});
+    list.style.overscrollBehavior='contain';
+    function render(page=1,keep=false,through=page){
+      const retained=keep&&detail.querySelector('h2'),scroll=list.scrollTop;
+      const anchor=keep&&[...list.querySelectorAll('.job')].find(c=>c.getBoundingClientRect().bottom>list.getBoundingClientRect().top);
+      const oldY=anchor?.getBoundingClientRect().top;
+      if(typeof page!=='number')page=through=1;
 
 
 
-      updateRoles();const jobs=filterJobs();$('saved-shortcut').setAttribute('aria-pressed',String($('saved').value==='yes'));workspace.classList.remove('detail-open');detail.innerHTML='<p class="detail-placeholder">Select a vacancy to see its details.</p>';
+      updateRoles();const jobs=filterJobs();$('saved-shortcut').setAttribute('aria-pressed',String($('saved').value==='yes'));if(!retained){workspace.classList.remove('detail-open');detail.innerHTML='<p class="detail-placeholder">Select a vacancy to see its details.</p>';}
       const size=24, pages=Math.ceil(jobs.length/size), nav=$('pages');
+      page=currentPage=Math.max(1,Math.min(page,pages));endPage=Math.max(page,Math.min(through,pages));list.dataset.total=jobs.length;
+      if(anchor){const at=jobs.findIndex(x=>x.applyUrl===anchor.dataset.url);if(at>=0){endPage=Math.max(endPage,Math.ceil((at+2)/size));page=currentPage=Math.min(page,1+Math.floor(at/size))}}
       nav.replaceChildren();nav.hidden=pages<2;
       if(pages>1){
         const go=(label,n)=>{const b=document.createElement('button');b.type='button';b.disabled=n<1||n>pages;b.textContent=label;b.onclick=()=>{render(n);list.focus({preventScroll:true})};return b};
-        nav.append(go('← Previous',page-1),'Page '+page+' of '+pages,go('Next →',page+1));
+        nav.append(go('← Previous',page-1),'Page '+page+(endPage>page?'–'+Math.min(pages,endPage):'')+' of '+pages,go('Next →',endPage+1));
       }
 
 
@@ -651,7 +764,13 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       $('show-jobs').textContent='Show '+$('result-count').textContent;
       if(!jobs.length&&pending){list.innerHTML='<div class="empty">Checking employer portals…</div>';return}
       if(!jobs.length){list.innerHTML=`<div class="empty"><h3>${state.jobs.length?'No roles match these filters':'No live listings verified right now'}</h3><p>${state.jobs.length?'Try a different keyword or reset the filters.':'The site does not add sample vacancies. Try refreshing later or check the original employer career pages below.'}</p></div>`;return;}
-      visibleJobs=jobs.slice((page-1)*size,page*size);list.innerHTML=visibleJobs.map(job=>{const m=job.cv;const date=job.publishedAt;return `<article class="job" data-url="${escapeHtml(job.applyUrl)}"><div class="job-heading"><span class="employer-mark" aria-hidden="true">${escapeHtml(job.employer.slice(0,2).toUpperCase())}</span><div><h3><button type="button" class="job-select" aria-pressed="false" style="border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:0;cursor:pointer">${escapeHtml(job.title)}</button></h3><p class="company">${escapeHtml(job.employer)} · ${escapeHtml(job.platform)}</p></div></div><p class="list-info">${escapeHtml(job.location)} · ${job.publishedAt?escapeHtml(dateText(date)):job.closing?"Closes "+escapeHtml(dateText(job.closing)):"Date unknown"}</p><div class="badges"><span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span data-evidence class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge licence-${job.licence}">${statusText[job.licence]}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span>${job.closing?'<span class="badge deadline">Apply by '+escapeHtml(dateText(job.closing.slice(0,10)+'T12:00:00'))+'</span>':''}</div>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.lastVerified?"Last checked "+escapeHtml(new Date(job.lastVerified).toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"short",timeStyle:"short"}))+" UK":job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):job.live?"PortalKit · Check original advert":"Open in source feed"}</span>`}<button type="button" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply directly ↗</a></div></article>`;}).join('');selectJob(visibleJobs[0]);}
+      visibleJobs=jobs.slice((page-1)*size,endPage*size);list.innerHTML=visibleJobs.map(job=>{const m=job.cv;const date=job.publishedAt;return `<article class="job" data-url="${escapeHtml(job.applyUrl)}"><div class="job-heading"><span class="employer-mark" aria-hidden="true">${escapeHtml(job.employer.slice(0,2).toUpperCase())}</span><div><h3><button type="button" class="job-select" aria-pressed="false" style="border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:0;cursor:pointer">${escapeHtml(job.title)}</button></h3><p class="company">${escapeHtml(job.employer)} · ${escapeHtml(job.platform)}${job.expanded?' · PortalKit discovery':''}</p></div></div><p class="list-info">${escapeHtml(job.location)} · ${job.publishedAt?escapeHtml(dateText(date)):job.closing?"Closes "+escapeHtml(dateText(job.closing)):"Date unknown"}</p><div class="badges"><span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span data-evidence class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge licence-${job.licence}">${statusText[job.licence]}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span>${job.closing?'<span class="badge deadline">Apply by '+escapeHtml(dateText(job.closing.slice(0,10)+'T12:00:00'))+'</span>':''}</div>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.lastVerified?"Last checked "+escapeHtml(new Date(job.lastVerified).toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"short",timeStyle:"short"}))+" UK":job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):job.live?"PortalKit · Check original advert":"Open in source feed"}</span>`}<button type="button" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply directly ↗</a></div></article>`;}).join('');if(!retained)selectJob(visibleJobs[0]);else{
+        for(const c of list.querySelectorAll('.job')){
+          const active=c.dataset.url===selectedUrl;c.classList.toggle('selected',active);c.querySelector('.job-select').setAttribute('aria-pressed',String(active));
+          if(c.dataset.url===anchor?.dataset.url)list.scrollTop+=c.getBoundingClientRect().top-oldY;
+        }
+      }
+    }
     async function loadJobs(){if(state.loading)return;state.loading=true;$('result-count').textContent='Checking original job sources…';$('last-checked').textContent='Checking sponsor register…';list.innerHTML='<div class="empty"><h3>Checking direct career feeds</h3><p>Only open roles from employer and trust boards will appear here.</p></div>';try{const response=await fetch('/api/jobs',{headers:{accept:'application/json'},signal:AbortSignal.timeout(55000)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Live verification is unavailable');browseJobs=Array.isArray(data.jobs)?data.jobs.filter(postingWindow()).map(j=>({...j,licence:j.agency||j.groupBoard||data.registerAvailable===false?'unknown':j.sponsorEntity?'matched':'missing',evidence:j.evidence==='licensed-silent'?'silent':j.evidence})):[];sourceData=data;mergeResults();const checked=data.checkedAt?new Date(data.checkedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'just now';const mode=({shared:'Saved results',refreshed:'Fresh results',fallback:'Refresh failed · Previous results',partial:'Partial results',uncached:'Live check'})[data.snapshot]||'Feeds checked';
       $('last-checked').textContent=mode+' · '+checked+' · Register '+(data.registerAvailable===false?'unavailable':'checked');$('source-status').textContent=`${data.healthySourceCount??0} of ${data.sourceCount??0} sources responding`;if(data.issues?.length){$('status-dot').classList.add('warn');$('source-status').title=data.issues.map(x=>`${x.source}: ${x.message}`).join(' · ');}else{$('status-dot').classList.remove('warn');}render();}catch(error){$('last-checked').textContent='Unable to verify sources';$('source-status').textContent='Live source check unavailable';$('status-dot').classList.add('warn');if(liveReady||pending){render();return}const reason=error.name==='TimeoutError'?'The live check took too long.':error.message;list.innerHTML=`<div class="error"><h3>No unverified jobs shown</h3><p>${escapeHtml(reason)} Refresh the page to try the original sources again.</p></div>`;$('result-count').textContent='0 verified listings';}finally{state.loading=false;}}
     $('search-form').addEventListener('submit',event=>{event.preventDefault();runSearch();$('query').blur();$('location').blur();});
