@@ -434,6 +434,60 @@ function deadlineFor(item,text=''){
   return dates.sort()[0]||null;
 }
 
+// Optional employer size metadata. Unknown or ambiguous counts never exclude a job from the feed.
+const employeeBands=[[1,49,'1-49'],[50,100,'50-100'],[101,199,'101-199'],[200,500,'200-500'],[501,1000,'501-1000'],[1001,5000,'1001-5000'],[5001,9999,'5001-9999'],[10000,Infinity,'10000+']];
+function employeeNumber(value){
+  if(typeof value!=='string'&&typeof value!=='number')return null;
+  const text=String(value).trim();
+  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text))return null;
+  const n=Number(text.replace(/,/g,''));
+  return Number.isSafeInteger(n)&&n>0?n:null;
+}
+function employeeBand(min,max=min){
+  return min!==null&&max!==null&&min<=max?employeeBands.find(([lo,hi])=>min>=lo&&max<=hi)?.[2]||null:null;
+}
+function employeeValue(value){
+  if(value&&typeof value==='object'){
+    if(value.minValue!=null||value.maxValue!=null){
+      const min=employeeNumber(value.minValue),max=value.maxValue==null?Infinity:employeeNumber(value.maxValue);
+      return employeeBand(min,max);
+    }
+    value=value.value;
+  }
+  if(typeof value!=='string'&&typeof value!=='number')return null;
+  const text=String(value).trim();
+  const match=text.match(/^(?:(over|more than|at least)\s+)?(\d[\d,]*)(?:\s*(?:[-–—]|to)\s*(\d[\d,]*))?(\+)?$/i);
+  if(!match)return null;
+  const lo=employeeNumber(match[2]);
+  if(lo===null)return null;
+  if(match[1]||match[4])return match[3]?null:employeeBand(lo+(/^(over|more than)$/i.test(match[1]||'')?1:0),Infinity);
+  return employeeBand(lo,match[3]?employeeNumber(match[3]):lo);
+}
+function advertisedEmployeeSize(organization,description){
+  const structured=employeeValue(organization?.numberOfEmployees);
+  if(structured)return structured;
+  const count='((?:(?:over|more than|at least)\\s+)?\\d[\\d,]*(?:\\s*(?:[-–—]|to)\\s*\\d[\\d,]*)?\\+?)';
+  const pattern=new RegExp('\\b(?:we (?:currently )?(?:employ|have) (?:a workforce of )?|our (?:workforce of )?)'+count+'\\s+(?:employees|staff members|colleagues)\\b|\\bwe (?:currently )?employ '+count+'\\s+people\\b','gi');
+  const sizes=new Set([...String(description||'').matchAll(pattern)].map(m=>employeeValue(m[1]||m[2])).filter(Boolean));
+  return sizes.size===1?[...sizes][0]:null;
+}
+function withEmployeeSizes(jobs){
+  // Share consistent, employer-reported size across adverts for the same named hiring entity.
+  // Do not infer the size of an agency's client or a group-board subsidiary.
+  const sizes=new Map(),known=new Set(employeeBands.map(b=>b[2]));
+  const entries=jobs.map(job=>{
+    const size=job.agency?null:known.has(job.employeeSize)?job.employeeSize:job.employeeSize===undefined?advertisedEmployeeSize(null,job.description):null;
+    const key=job.agency||job.groupBoard?null:JSON.stringify([job.employer,job.sponsorEntity||'']);
+    if(key&&size){if(!sizes.has(key))sizes.set(key,new Set());sizes.get(key).add(size)}
+    return {job,size,key};
+  });
+  return entries.map(({job,size,key})=>{
+    const shared=sizes.get(key);
+    const result=shared?.size>1?null:size||(shared?.size===1?[...shared][0]:null);
+    return result?{...job,employeeSize:result}:job.employeeSize?{...job,employeeSize:null}:job;
+  });
+}
+
 function baseJob(source, sponsor, item, fields) {
   const description = clean(clean(fields.description || "")).replace(/&(?:amp;)*lt;.*?&(?:amp;)*gt;/gi," ");
   const closing=deadlineFor(item,description);
@@ -446,6 +500,7 @@ function baseJob(source, sponsor, item, fields) {
     id: `${source.kind}:${source.board}:${fields.id}`,
     title: clean(fields.title || "Untitled role"),
     employer: source.employer,
+    employeeSize: source.agency?null:advertisedEmployeeSize(item.hiringOrganization,description),
     ...details(fields.title,description,fields.location,fields.salary,item.workplaceType||item.workplace_type||item.location?.workplaceType),
     sponsorEntity: sponsor?.name||null,
     sponsorRating: sponsor?.ratings.join("; ")||"",
@@ -705,7 +760,7 @@ async function trusts(sponsors){
     const publishedAt=html.match(/"datePosted"\s*:\s*"([^"]+)"/i)?.[1]||null;
     const closing=deadlineFor({},text.replace(/\bClosing\s+(?=\d{1,2}\/)/i,'Closing date '))||j.closing;
     if(!publishedAt&&/\b(?:posted on|date posted|publication date)\b/i.test(text))return null;
-    return {...j,publishedAt,closing};
+    return {...j,publishedAt,closing,employeeSize:advertisedEmployeeSize(jobSchema(html).hiringOrganization,text)};
   }));
   const verified=live.map(r=>r.value).filter(Boolean);
   const extra=await directory;
@@ -859,7 +914,7 @@ async function publicJobs(sponsors){
     const sponsor=sponsors.get(normaliseName(employer));
     const evidence=sponsorshipEvidence(description),pay=j.baseSalary?.value;
     const salary=j.baseSalary?.currency==='GBP'&&pay?.unitText==='YEAR'&&Number(pay.minValue||pay.value)?'£'+Number(pay.minValue||pay.value).toLocaleString('en-GB')+(Number(pay.maxValue)?' – £'+Number(pay.maxValue).toLocaleString('en-GB'):'')+' per year':'';
-    jobs.push({id:'jgp:'+path.split('-').pop(),platform:'Jobs Go Public',employer,title,description:summary(description).slice(0,800),location,applyUrl:url,agency:false,
+    jobs.push({id:'jgp:'+path.split('-').pop(),platform:'Jobs Go Public',employer,title,description:summary(description).slice(0,800),location,applyUrl:url,agency:false,employeeSize:advertisedEmployeeSize(j.hiringOrganization,description),
       ...details(title,description,location,salary,j.jobLocationType),salary,employmentType:employmentType(String(j.employmentType||'').replace(/_/g,' '),title,description),
       sponsorEntity:sponsor?.name||null,sponsorRating:sponsor?.ratings.join('; ')||'',evidence,evidenceQuote:findEvidenceQuote(description,evidence),level:level(title,description),
       publishedAt:j.datePosted||null,updatedAt:j.dateModified||null,closing});
@@ -1521,7 +1576,7 @@ module.exports=async function handler(req,res){
     const jobs=data.jobs.filter(j=>recent(j)&&(!j.closing||uk<j.closing)&&(!j.reviewUntil||Date.parse(j.reviewUntil)>Date.now()));
     const ttl=Math.max(1,Math.min(300,Math.floor((windowMs-Date.now()%windowMs)/1000)));
     res.setHeader('Cache-Control',data.snapshot==='fallback'?'no-store':'s-maxage='+ttl);
-    return res.status(200).json({...data,jobs});
+    return res.status(200).json({...data,jobs:withEmployeeSizes(jobs)});
   }catch{
     res.setHeader('Cache-Control','no-store');
     return res.status(503).json({error:'No recent vacancy snapshot available. Try again later.',jobs:[]});
