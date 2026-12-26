@@ -262,7 +262,7 @@ function postingWindow(now=Date.now()){
     const advertRequests=new Map();
     function getAdvert(key){
       if(!advertRequests.has(key)){
-        const task=fetch('/api/jobs?advert='+encodeURIComponent(key),{signal:AbortSignal.timeout(20000)})
+        const task=fetch('/api/jobs?advert='+encodeURIComponent(key),{signal:AbortSignal.timeout(28000)})
           .then(r=>r.ok?r.json():null).catch(()=>null)
           .then(data=>{if(!data?.description)advertRequests.delete(key);return data});
         advertRequests.set(key,task);
@@ -308,7 +308,7 @@ function postingWindow(now=Date.now()){
         showEvidence(job,false);
         const fallback=()=>{
           label.textContent='Job summary';
-          desc.textContent=(preview(job.description)||'')+' The full description is unavailable here. Open the original advert for details.';
+          desc.textContent=(preview(job.description)||'')+' The full description is temporarily unavailable. Check the original advert or select the job again to retry.';
         };
         if(!job.advertKey)fallback();
         else if(open||!matchMedia('(max-width:720px)').matches){

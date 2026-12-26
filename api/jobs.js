@@ -1818,7 +1818,12 @@ async function fetchAdvert(raw){
   const u=new URL(raw),host=u.hostname,path=u.pathname;
   if(u.protocol!=='https:'||u.username||u.password||u.port||(!portalHosts.has(host)&&!/(?:^|\.)(?:myworkdayjobs\.com|myworkdaysite\.com|oraclecloud\.com|icims\.com|successfactors\.(?:com|eu)|eightfold\.ai|taleo\.net|avature\.net|dayforce(?:hcm)?\.com|csod\.com|phenom(?:people)?\.com)$/.test(host)))return '';
   const get=async url=>{
-    const r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(7500),headers:{Accept:'application/json, text/html;q=0.9','Accept-Language':'en-GB,en;q=0.9'}});
+    const request=()=>fetch(url,{redirect:'error',signal:AbortSignal.timeout(5500),headers:{Accept:'application/json, text/html;q=0.9','Accept-Language':'en-GB,en;q=0.9'}});
+    let r=await request();
+    if(r.status===429){
+      const retry=Number(r.headers.get('retry-after')||2);
+      if(Number.isFinite(retry)&&retry<=4){await r.body?.cancel();await new Promise(resolve=>setTimeout(resolve,Math.max(retry,1)*1000));r=await request()}
+    }
     if(!r.ok)throw Error('Advert unavailable '+r.status);
     return r;
   };
@@ -1871,7 +1876,7 @@ async function readAdvert(key,res){
     if(!description){
       const page=feed.length>1800?'':await fetchAdvert(url).catch(e=>{console.warn('Advert fetch',new URL(url).host,e.message);return ''});
       description=(page.length>feed.length?page:feed).slice(0,36000);
-      if(description.length<180)throw Error('Short advert '+new URL(url).host);
+      if(description.length<180)return res.status(200).json({unavailable:true});
       await cache.set(k,description,{ttl:3600}).catch(()=>{});
     }
     res.setHeader('Cache-Control','private, max-age=900');
