@@ -292,6 +292,9 @@ const iconDomains=new Map(Object.entries({
   'natwest group':'natwestgroup.com','standard chartered':'sc.com','goldman sachs':'goldmansachs.com','morgan stanley':'morganstanley.com',
   arup:'arup.com',jacobs:'jacobs.com',airbus:'airbus.com','bae systems':'baesystems.com',siemens:'siemens.com',
   gsk:'gsk.com',astrazeneca:'astrazeneca.com',vodafone:'vodafone.com',unilever:'unilever.com',spotify:'spotify.com',uber:'uber.com',
+  point72:'point72.com','oracle corp':'oracle.com',trainline:'thetrainline.com',wpp:'wpp.com',zopa:'zopa.com',
+  loveholidays:'loveholidays.com','ki insurance':'ki-insurance.com',
+  "laing o'rourke services limited":'laingorourke.com','belfast health and social care trust':'belfasttrust.hscni.net',
   'department for work and pensions':'gov.uk'
 }));
 function companyIcon(name){
@@ -829,7 +832,7 @@ return {rankJob,additive,identity};})();
 
 
       if(!keep)list.scrollTop=0;
-      $('role-heading').textContent=$('query').value.trim()?$('query').value.trim()+' jobs · ':''; $('result-count').textContent=jobs.length.toLocaleString('en-GB')+(jobs.length===1?' job':' jobs');
+      $('role-heading').textContent=$('query').value.trim()?$('query').value.trim()+' · ':''; $('result-count').textContent=jobs.length.toLocaleString('en-GB')+(jobs.length===1?' job':' jobs');
       $('show-jobs').textContent='Show '+$('result-count').textContent;
       if(!jobs.length&&pending){list.innerHTML='<div class="empty">Checking employer portals…</div>';return}
       if(!jobs.length){list.innerHTML=`<div class="empty"><h3>${state.jobs.length?'No roles match these filters':'No live listings verified right now'}</h3><p>${state.jobs.length?'Try a different keyword or reset the filters.':'The site does not add sample vacancies. Try refreshing later or check the original employer career pages below.'}</p></div>`;return;}
@@ -853,6 +856,13 @@ return {rankJob,additive,identity};})();
       const top=workspace.getBoundingClientRect().top+window.scrollY;
       workspace.style.height=Math.max(180,window.innerHeight-top-8)+'px';
     };
+    const compactSearch=matchMedia("(max-width: 440px)");
+    function setHints(){
+      $("query").placeholder=compactSearch.matches?"Job title":"Job title or keyword";
+      $("location").placeholder=compactSearch.matches?"Location":"United Kingdom";
+      $("order").options[0].textContent=compactSearch.matches?"Relevance":"Sort by relevance";
+    }
+    compactSearch.addEventListener("change",setHints);setHints();
     const sizing=new ResizeObserver(sizeWorkspace);for(const el of document.querySelectorAll('.hero,.top,#cv-options,#cv-note'))sizing.observe(el);
     window.addEventListener('resize',sizeWorkspace);
     if(['#sources','#how'].includes(location.hash)){

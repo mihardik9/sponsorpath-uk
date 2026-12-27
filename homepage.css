@@ -104,3 +104,14 @@ main .shell.results{padding:7px 6px 0}
 #job-detail .live-sponsor strong{display:block}
 }
 @media(max-width:370px){#find{display:none}}
+#job-list .job-heading{padding-right:31px}
+#job-detail .badges .badge[data-evidence],#job-detail .badges .badge[class*="licence-"]{display:none}
+#job-detail .evidence-quote{overflow-wrap:anywhere}
+@media(min-width:1101px) and (max-width:1340px){
+  .band-inner .main-picks{gap:6px}
+  .band-inner .main-picks select,.band-inner .main-picks #quick{max-width:113px;font-size:13px}
+}
+@media(max-width:720px){
+  .band-inner .main-picks{scrollbar-width:none}
+  #job-detail .card-bottom .apply,#job-detail .card-bottom button{font-size:13px;padding:7px 10px}
+}
