@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#06288e">
   <meta name="description" content="Find current UK vacancies from direct employer career pages. Check sponsorship wording and sponsor register status, then apply at the original advert.">
-  <title>SponsorPath UK — UK jobs with sponsorship evidence</title>
+  <title>UK Sponsored Jobs — Search UK vacancies and sponsorship evidence</title>
   <link rel="preconnect" href="https://boards-api.greenhouse.io">
   <link rel="preconnect" href="https://api.ashbyhq.com">
   <link rel="preconnect" href="https://assets.publishing.service.gov.uk">
@@ -177,16 +177,13 @@ html{overscroll-behavior-y:none}
 .job-detail .live-sponsor p{margin:6px 0 0;font-size:14px;line-height:1.5}
 .job-detail .live-sponsor p:nth-child(3){font-weight:600}
 .job-detail .job-description{white-space:pre-line}
-</style></head>
+</style><link rel="stylesheet" href="/homepage.css">
+</head>
 <body>
   <header class="top"><div class="shell nav">
-    <a class="brand" href="/" aria-label="SponsorPath UK home"><span class="brand-mark" aria-hidden="true">UK</span><span>SPONSORPATH UK</span></a>
-<form id="search-form" class="search" role="search">
-        <label class="field"><span aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></span><input id="query" type="search" placeholder="Job title or keyword" aria-label="Role, e.g. data analyst"></label>
-        <label class="field"><span aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span><input id="location" type="search" placeholder="City or location" aria-label="City or location"></label>
-        <button class="primary" type="submit">Search</button>
-      </form>
-<button type="button" class="saved-shortcut" id="saved-shortcut" aria-pressed="false">Saved jobs</button><button type="button" class="action" id="cv-toggle" aria-expanded="false" aria-controls="cv-options">Match CV</button>
+    <a class="brand" href="/"><img src="/uk-sponsored-jobs.jpg" alt="UK Sponsored Jobs" width="222" height="74"></a>
+<button id="find">Find jobs</button>
+<button type="button" class="saved-shortcut" id="saved-shortcut" aria-pressed="false">Saved jobs</button><button id="companies">Companies</button><button type="button" class="action" id="cv-toggle" aria-expanded="false" aria-controls="cv-options">Match CV</button>
   </div></header>
   <main>
 <section class="shell hero" aria-label="Job filters">
@@ -197,11 +194,21 @@ html{overscroll-behavior-y:none}
 
 
 
-<div class="main-picks"><label class="pick"><span>Role</span><select id="quick" aria-label="Role category"><option>All roles</option></select></label>
-<label class="pick"><span>Industry</span><select id="domain"><option value="">All industries</option><option value="finance">Banking &amp; Finance</option><option value="retail">E-commerce &amp; Retail</option><option value="health">Healthcare &amp; Life Sciences</option><option value="gaming">Sports &amp; Gaming</option><option value="public">Government &amp; Public Services</option><option value="tech">Software, Cloud &amp; AI</option><option value="consulting">IT Services &amp; Consulting</option><option value="education">Education &amp; EdTech</option><option value="engineering">Engineering &amp; Infrastructure</option><option value="media">Media &amp; Advertising</option><option value="travel">Travel &amp; Logistics</option><option value="agency">Staffing &amp; Recruitment</option><option value="other">Other industries</option></select></label><label class="pick"><span>Sponsorship needs</span><select id="profile" aria-label="All candidate situations"><option value="">Any situation</option><option value="work">I can work without a CoS</option><option value="need">I need sponsorship now</option><option value="future">I need sponsorship later</option><option value="dependent">Dependant visa</option><option value="graduate">Graduate visa (PSW)</option><option value="settled">ILR or settled status</option><option value="citizen">British or Irish citizen</option><option value="other">Other right to work</option></select></label><label class="pick"><span>Date posted</span><select id="age" aria-label="Date posted"><option value="">Any time</option><option value="months">Last 2 months</option><option value="1">Last 24 hours</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option></select></label><label class="pick"><span>Experience</span><select id="experience" aria-label="Experience"><option value="">All experience</option><option value="early">Entry routes &amp; 0–2 years</option><option>Entry route</option><option>Minimum 0–2 years</option><option>Unclear</option><option>3+ years indicated</option><option>Senior title</option></select></label>
-<button type="button" class="action" id="more" aria-controls="advanced" aria-expanded="false">More filters</button><button type="button" class="reset" id="clear-filters">Reset</button></div>
-<dialog id="advanced" aria-labelledby="filter-title"><div class="drawer-head"><h2 id="filter-title">More filters</h2><button id="close-panel" aria-label="Close filters">×</button></div><div class="drawer-body"><div class="more-grid"><label class="pick"><span>Employer</span><select id="watch-filter" aria-label="Employer"><option value="">All employers</option><option value="@50">UK top 50</option></select></label>
-<label class="pick"><span>Skills or company</span><input type="search" id="skill" placeholder="Skill or employer" aria-label="Skill or employer"></label><label class="pick"><span>Work arrangement</span><select id="mode" aria-label="All work modes"><option value="">All work modes</option><option value="Remote">Remote</option><option value="Hybrid">Hybrid</option><option value="On-site">On-site</option></select></label><label class="pick"><span>Job type</span><select id="type-filter" aria-label="Employment type"><option value="">All job types</option><option>Contract / temporary</option><option>Permanent</option><option>Full-time</option><option>Part-time</option><option>Internship</option><option>Type unspecified</option></select></label><label class="pick"><span>Salary</span><select id="pay" aria-label="Annual salary (GBP)"><option value="">Annual salary (GBP)</option><option value="20000">From £20,000</option><option value="25000">From £25,000</option><option value="30000">From £30,000</option><option value="35000">From £35,000</option><option value="40000">From £40,000</option><option value="45000">From £45,000</option><option value="50000">From £50,000</option><option value="60000">From £60,000</option><option value="75000">From £75,000</option></select></label><label class="pick"><span>Years required</span><select id="years" aria-label="Minimum years requested"><option value="">Minimum years requested</option><option value="zero">No experience required</option><option value="one">0–1 years</option><option value="two">1–2 years</option><option value="three">2–3 years</option><option value="five">3–5 years</option><option value="more">5+ years</option></select></label><label class="pick"><span>Employer licence</span><select id="licence" aria-label="All licence statuses"><option value="">All licence statuses</option><option value="matched">Skilled Worker match</option><option value="missing">No register match</option><option value="unknown">Unverified</option></select></label><label class="pick"><span>Sponsorship in advert</span><select id="wording" aria-label="All sponsorship wording"><option value="">All sponsorship wording</option><option value="stated">Sponsorship stated</option><option value="considered">Conditional / considered</option><option value="silent">Unspecified</option><option value="no">No sponsorship offered</option><option value="check">Check restrictions</option></select></label><label class="pick"><span>Employer type</span><select id="employers" aria-label="All employers"><option value="">All employers</option><option value="direct">Direct employers</option><option value="discovered">Auto-discovered employers</option><option value="portalkit">PortalKit UK crawler</option><option value="agency">Staffing agencies</option><option value="nhs">NHS trusts</option></select></label><label class="pick"><span>Job source</span><select id="platform" aria-label="Source platform"><option value="">All platforms</option></select></label><label class="pick"><span>Saved jobs</span><select id="saved" aria-label="All vacancies"><option value="">All vacancies</option><option value="yes">Saved on this device</option></select></label>
+<div class="search-band"><div class="band-inner"><form id="search-form" class="search" role="search">
+        <label class="field"><span aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></span><input id="query" type="search" placeholder="Job title or keyword" aria-label="Role, e.g. data analyst"></label>
+        <label class="field"><span aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span><input id="location" type="search" placeholder="United Kingdom" aria-label="City or location"></label>
+        <button class="primary" type="submit">Search jobs</button>
+      </form><div class="main-picks"><label class="pick"><span>Date posted</span><select id="age" aria-label="Date posted"><option value="">Date posted</option><option value="months">Last 2 months</option><option value="1">Last 24 hours</option><option value="3">Last 3 days</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option></select></label>
+<label class="pick"><span>Sponsorship in advert</span><select id="wording" aria-label="All sponsorship wording"><option value="">Sponsorship</option><option value="stated">Sponsorship stated</option><option value="considered">Conditional / considered</option><option value="silent">Unspecified</option><option value="no">No sponsorship offered</option><option value="check">Check restrictions</option></select></label>
+<label class="pick"><span>Work arrangement</span><select id="mode" aria-label="All work modes"><option value="">Work type</option><option value="Remote">Remote</option><option value="Hybrid">Hybrid</option><option value="On-site">On-site</option></select></label>
+<label class="pick"><span>Salary</span><select id="pay" aria-label="Annual salary (GBP)"><option value="">Salary</option><option value="20000">From £20,000</option><option value="25000">From £25,000</option><option value="30000">From £30,000</option><option value="35000">From £35,000</option><option value="40000">From £40,000</option><option value="45000">From £45,000</option><option value="50000">From £50,000</option><option value="60000">From £60,000</option><option value="75000">From £75,000</option></select></label>
+<label class="pick"><span>Role</span><select id="quick" aria-label="Role category"><option>All roles</option></select></label>
+
+<button type="button" class="action" id="more" aria-controls="advanced" aria-expanded="false">More filters</button><button type="button" class="reset" id="clear-filters">Reset</button></div></div></div>
+<dialog id="advanced" aria-labelledby="filter-title"><div class="drawer-head"><h2 id="filter-title">More filters</h2><button id="close-panel" aria-label="Close filters">×</button></div><div class="drawer-body"><div class="more-grid"><label class="pick"><span>Industry</span><select id="domain"><option value="">All industries</option><option value="finance">Banking &amp; Finance</option><option value="retail">E-commerce &amp; Retail</option><option value="health">Healthcare &amp; Life Sciences</option><option value="gaming">Sports &amp; Gaming</option><option value="public">Government &amp; Public Services</option><option value="tech">Software, Cloud &amp; AI</option><option value="consulting">IT Services &amp; Consulting</option><option value="education">Education &amp; EdTech</option><option value="engineering">Engineering &amp; Infrastructure</option><option value="media">Media &amp; Advertising</option><option value="travel">Travel &amp; Logistics</option><option value="agency">Staffing &amp; Recruitment</option><option value="other">Other industries</option></select></label>
+<label class="pick"><span>Sponsorship needs</span><select id="profile" aria-label="All candidate situations"><option value="">Any situation</option><option value="work">I can work without a CoS</option><option value="need">I need sponsorship now</option><option value="future">I need sponsorship later</option><option value="dependent">Dependant visa</option><option value="graduate">Graduate visa (PSW)</option><option value="settled">ILR or settled status</option><option value="citizen">British or Irish citizen</option><option value="other">Other right to work</option></select></label>
+<label class="pick"><span>Experience</span><select id="experience" aria-label="Experience"><option value="">All experience</option><option value="early">Entry routes &amp; 0–2 years</option><option>Entry route</option><option>Minimum 0–2 years</option><option>Unclear</option><option>3+ years indicated</option><option>Senior title</option></select></label><label class="pick"><span>Employer</span><select id="watch-filter" aria-label="Employer"><option value="">All employers</option><option value="@50">UK top 50</option></select></label>
+<label class="pick"><span>Skills or company</span><input type="search" id="skill" placeholder="Skill or employer" aria-label="Skill or employer"></label><label class="pick"><span>Job type</span><select id="type-filter" aria-label="Employment type"><option value="">All job types</option><option>Contract / temporary</option><option>Permanent</option><option>Full-time</option><option>Part-time</option><option>Internship</option><option>Type unspecified</option></select></label><label class="pick"><span>Years required</span><select id="years" aria-label="Minimum years requested"><option value="">Minimum years requested</option><option value="zero">No experience required</option><option value="one">0–1 years</option><option value="two">1–2 years</option><option value="three">2–3 years</option><option value="five">3–5 years</option><option value="more">5+ years</option></select></label><label class="pick"><span>Employer licence</span><select id="licence" aria-label="All licence statuses"><option value="">All licence statuses</option><option value="matched">Skilled Worker match</option><option value="missing">No register match</option><option value="unknown">Unverified</option></select></label><label class="pick"><span>Employer type</span><select id="employers" aria-label="All employers"><option value="">All employers</option><option value="direct">Direct employers</option><option value="discovered">Auto-discovered employers</option><option value="portalkit">PortalKit UK crawler</option><option value="agency">Staffing agencies</option><option value="nhs">NHS trusts</option></select></label><label class="pick"><span>Job source</span><select id="platform" aria-label="Source platform"><option value="">All platforms</option></select></label><label class="pick"><span>Saved jobs</span><select id="saved" aria-label="All vacancies"><option value="">All vacancies</option><option value="yes">Saved on this device</option></select></label>
 </div><p class="tip">A register match does not guarantee sponsorship. Check each advert for restrictions. <a href="https://www.jobsgopublic.com/jobs/it" target="_blank" rel="noopener noreferrer">Jobs Go Public ↗</a> <span id="public-note"></span></p><details id="watch50" class="watch50"><summary>UK employer monitor <span id="watch-count"></span></summary>
   <div class="watch-content"><p id="watch-date"></p><p>Selected for UK technology hiring. Counts cover the whole feed, including undated jobs. A register match applies to the employer. Check the advert for sponsorship.</p>
   <div class="watch-grid" id="watch-grid"></div></div></details><details class="more-info"><summary>Sources and listing checks</summary>    <details class="shell" style="margin-bottom:24px"><summary style="color:var(--blue);cursor:pointer">Search other UK job boards</summary><p>These external searches are separate from our results. Check employer, closing date and visa wording on each advert.</p><div class="small-links" id="external"></div></details>
@@ -229,7 +236,7 @@ html{overscroll-behavior-y:none}
         <details id="paste-panel"><summary>Paste CV text</summary><p>Include a role title and examples of work you completed. Leave out contact details. Text stays in this browser.</p><textarea aria-label="CV experience" id="experience-text" autocomplete="off" spellcheck="false" rows="5" maxlength="150000"></textarea><button id="compare-text" type="button">Compare experience</button></details>
 </div></div>
 <span class="cv-note" id="cv-note" aria-live="polite"></span>
-<div class="workspace" id="workspace"><div class="listing"><div class="bar"><h1 id="results-title"><span id="result-count" aria-live="polite">Checking sources…</span></h1><select id="order" aria-label="Sort by"><option value="">Best results</option><option value="early">Early careers first</option><option value="recent">Newest posted</option><option value="match">Best match</option><option value="closing">Closing soonest</option></select></div><div class="job-list" tabindex="0" aria-label="Job results" id="job-list" aria-live="polite"><div class="empty"><h3>Checking direct career feeds</h3><p>Checking recent postings and open deadlines.</p></div></div>
+<div class="workspace" id="workspace"><div class="listing"><div class="bar"><h1 id="results-title"><span id="role-heading"></span><span id="result-count" aria-live="polite">Checking sources…</span></h1><select id="order" aria-label="Sort by"><option value="">Sort by relevance</option><option value="early">Early careers first</option><option value="recent">Newest posted</option><option value="match">Best match</option><option value="closing">Closing soonest</option></select></div><div class="job-list" tabindex="0" aria-label="Job results" id="job-list" aria-live="polite"><div class="empty"><h3>Checking direct career feeds</h3><p>Checking recent postings and open deadlines.</p></div></div>
 <nav id="pages" class="filters" style="justify-content:center" aria-label="Job result pages" hidden></nav></div>      <aside class="job-detail" id="job-detail" aria-label="Selected job details"><p class="detail-placeholder">Select a vacancy to see its details.</p></aside></div>
     </section>
 </main>
@@ -270,6 +277,64 @@ function postingWindow(now=Date.now()){
       }
       return advertRequests.get(key);
     }
+    // Only known employer domains. Never send search terms or job URLs to an icon provider.
+const iconDomains=new Map(Object.entries({
+  'lloyds banking group':'lloydsbankinggroup.com','jpmorgan chase':'jpmorganchase.com',hsbc:'hsbc.com',barclays:'barclays.co.uk',
+  'hampshire county council':'hants.gov.uk','liverpool city council':'liverpool.gov.uk','london borough of newham':'newham.gov.uk',
+  'sensor tower':'sensortower.com',grayce:'grayce.co.uk','version 1':'version1.com','take-two interactive':'take2games.com',
+  aecom:'aecom.com',playtech:'playtech.com',palantir:'palantir.com',whalar:'whalar.com','checkout.com':'checkout.com',
+  'kroo bank':'kroo.com','jane street':'janestreet.com',capgemini:'capgemini.com',addepar:'addepar.com','pa consulting':'paconsulting.com',
+  'taptap send':'taptapsend.com','frasers group':'frasers.group',huzzle:'huzzle.app',amazon:'amazon.co.uk',wise:'wise.com',
+  entain:'entaingroup.com',veeva:'veeva.com','bt group':'bt.com',encord:'encord.com',twilio:'twilio.com',ramboll:'ramboll.com',
+  google:'google.com',microsoft:'microsoft.com',apple:'apple.com',meta:'meta.com',tesco:'tesco.com',deloitte:'deloitte.com',
+  pwc:'pwc.com',kpmg:'kpmg.com',ey:'ey.com',accenture:'accenture.com',ibm:'ibm.com',oracle:'oracle.com',sap:'sap.com',
+  salesforce:'salesforce.com',servicenow:'servicenow.com',revolut:'revolut.com',monzo:'monzo.com',deliveroo:'deliveroo.co.uk',
+  'natwest group':'natwestgroup.com','standard chartered':'sc.com','goldman sachs':'goldmansachs.com','morgan stanley':'morganstanley.com',
+  arup:'arup.com',jacobs:'jacobs.com',airbus:'airbus.com','bae systems':'baesystems.com',siemens:'siemens.com',
+  gsk:'gsk.com',astrazeneca:'astrazeneca.com',vodafone:'vodafone.com',unilever:'unilever.com',spotify:'spotify.com',uber:'uber.com',
+  'department for work and pensions':'gov.uk'
+}));
+function companyIcon(name){
+  const domain=iconDomains.get(name.trim().toLowerCase());
+  return escapeHtml(name.slice(0,2).toUpperCase())+(domain?
+    '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="" src="https://www.google.com/s2/favicons?sz=128&amp;domain='+domain+'">':'');
+}
+document.addEventListener('error',event=>{
+  if(event.target.matches?.('.employer-mark img'))event.target.remove();
+},true);
+function formatDetail(copy,job,label,desc,actions){
+  let panel=copy.querySelector('.live-sponsor');
+  if(!panel){
+    panel=document.createElement('section');
+    panel.className='live-sponsor';
+    panel.innerHTML='<h3>Visa sponsorship</h3><p><strong>Employer licence</strong> '+escapeHtml(statusText[job.licence]||'Unverified')+
+      (job.licence==='matched'?' · Does not guarantee sponsorship':'')+'</p><p><strong>This vacancy</strong> '+escapeHtml(labels[job.evidence]||'Check advert')+'</p>';
+    const quote=copy.querySelector('.evidence-quote');
+    if(quote)panel.append(quote);
+    label.before(panel);
+  }
+  panel.before(actions);
+  const share=document.createElement('button');
+  share.className='share';share.type='button';share.title='Copy job link';share.setAttribute('aria-label',share.title);
+  share.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8 11l7-5M8 13l7 5"/></svg>';
+  share.onclick=async()=>{try{await navigator.clipboard.writeText(job.applyUrl);share.textContent='Copied'}catch{window.prompt('Copy job link',job.applyUrl)}};
+  copy.querySelector('.job-heading').append(share);
+  const skills=document.createElement('section');
+  desc.after(skills);
+  function displaySkills(){
+    const matches=desc.textContent.match(/\b(?:SQL|Excel|Tableau|Python|Power BI|JavaScript|TypeScript|AWS|Azure|Java|Agile|SAP|ServiceNow|Docker|Kubernetes|AutoCAD|SolidWorks|Salesforce|React|Linux|Spark|Terraform)\b/gi)||[];
+    skills.replaceChildren();
+    if(matches.length){
+      skills.innerHTML='<h3>Key skills</h3>';
+      for(const name of new Map(matches.map(x=>[x.toLowerCase(),x])).values()){
+        const tag=document.createElement('span');tag.className='badge';tag.textContent=name;skills.append(tag);
+      }
+    }
+  }
+  displaySkills();
+  new MutationObserver(displaySkills).observe(desc,{childList:true});
+}
+
     function selectJob(job,open=false){
       if(!job)return;
       selectedUrl=job.applyUrl;
@@ -337,7 +402,7 @@ function postingWindow(now=Date.now()){
           }).catch(()=>{label.textContent='Job summary'});
       }
       const actions=copy.querySelector('.card-bottom');const salary=copy.querySelector('.salary');if(actions&&salary)salary.after(actions);
-      detail.append(copy);detail.scrollTop=0;
+      formatDetail(copy,job,label,desc,actions);detail.append(copy);detail.scrollTop=0;
       if(open){workspace.classList.add('detail-open');if(matchMedia('(max-width:720px)').matches){back.focus({preventScroll:true});}}
     }
     list.addEventListener('click',event=>{if(event.target.closest('a, [data-save]'))return;const card=event.target.closest('.job');if(card)selectJob(visibleJobs.find(j=>j.applyUrl===card.dataset.url),true);});
@@ -445,6 +510,8 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       const url=b.dataset.save;if(saved.has(url))saved.delete(url);else saved.add(url);
       try{localStorage.setItem('saved-jobs',JSON.stringify([...saved]))}catch{$('guidance').textContent='Saved for this tab only.'}
       b.textContent=saved.has(url)?'Saved ✓':'Save job';b.setAttribute('aria-pressed',String(saved.has(url)));
+      const twin=detail.querySelector('[data-save]');
+      if(twin?.dataset.save===url){twin.textContent=b.textContent;twin.setAttribute('aria-pressed',b.getAttribute('aria-pressed'))}
       if($('saved').value)render();
     });
     const sectors={"finance":"Banking & Finance","retail":"E-commerce & Retail","health":"Healthcare & Life Sciences","gaming":"Sports & Gaming","public":"Government & Public Services","tech":"Software, Cloud & AI","consulting":"IT Services & Consulting","education":"Education & EdTech","engineering":"Engineering & Infrastructure","media":"Media & Advertising","travel":"Travel & Logistics","agency":"Staffing & Recruitment","other":"Other industries"};
@@ -483,6 +550,8 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     }
     $('quick').onchange=()=>{activeRole=$('quick').value;$('query').value='';resetSearch();render()};
     const drawer=$('advanced');
+    $('find').onclick=()=>{$('saved').value='';render();$('query').focus()};
+    $('companies').onclick=()=>{$('more').click();$('watch-filter').focus()};
     $('more').onclick=()=>{drawer.showModal();$('more').setAttribute('aria-expanded','true')};
     drawer.onclose=()=>$('more').setAttribute('aria-expanded','false');
     drawer.onclick=e=>{if(e.target===drawer&&e.clientX<drawer.getBoundingClientRect().left)drawer.close()};
@@ -760,11 +829,11 @@ return {rankJob,additive,identity};})();
 
 
       if(!keep)list.scrollTop=0;
-      $('result-count').textContent=jobs.length.toLocaleString('en-GB')+(jobs.length===1?' job':' jobs');
+      $('role-heading').textContent=$('query').value.trim()?$('query').value.trim()+' jobs · ':''; $('result-count').textContent=jobs.length.toLocaleString('en-GB')+(jobs.length===1?' job':' jobs');
       $('show-jobs').textContent='Show '+$('result-count').textContent;
       if(!jobs.length&&pending){list.innerHTML='<div class="empty">Checking employer portals…</div>';return}
       if(!jobs.length){list.innerHTML=`<div class="empty"><h3>${state.jobs.length?'No roles match these filters':'No live listings verified right now'}</h3><p>${state.jobs.length?'Try a different keyword or reset the filters.':'The site does not add sample vacancies. Try refreshing later or check the original employer career pages below.'}</p></div>`;return;}
-      visibleJobs=jobs.slice((page-1)*size,endPage*size);list.innerHTML=visibleJobs.map(job=>{const m=job.cv;const date=job.publishedAt;return `<article class="job" data-url="${escapeHtml(job.applyUrl)}"><div class="job-heading"><span class="employer-mark" aria-hidden="true">${escapeHtml(job.employer.slice(0,2).toUpperCase())}</span><div><h3><button type="button" class="job-select" aria-pressed="false" style="border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:0;cursor:pointer">${escapeHtml(job.title)}</button></h3><p class="company">${escapeHtml(job.employer)} · ${escapeHtml(job.platform)}${job.expanded?' · PortalKit discovery':''}</p></div></div><p class="list-info">${escapeHtml(job.location)} · ${job.publishedAt?escapeHtml(dateText(date)):job.closing?"Closes "+escapeHtml(dateText(job.closing)):"Date unknown"}</p><div class="badges"><span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span data-evidence class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge licence-${job.licence}">${statusText[job.licence]}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span>${job.closing?'<span class="badge deadline">Apply by '+escapeHtml(dateText(job.closing.slice(0,10)+'T12:00:00'))+'</span>':''}</div>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.lastVerified?"Last checked "+escapeHtml(new Date(job.lastVerified).toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"short",timeStyle:"short"}))+" UK":job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):job.live?"PortalKit · Check original advert":"Open in source feed"}</span>`}<button type="button" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply directly ↗</a></div></article>`;}).join('');if(!retained)selectJob(visibleJobs[0]);else{
+      visibleJobs=jobs.slice((page-1)*size,endPage*size);list.innerHTML=visibleJobs.map(job=>{const m=job.cv;const date=job.publishedAt;return `<article class="job" data-url="${escapeHtml(job.applyUrl)}"><div class="job-heading"><span class="employer-mark" aria-hidden="true">${companyIcon(job.employer)}</span><div><h3><button type="button" class="job-select" aria-pressed="false" style="border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:0;cursor:pointer">${escapeHtml(job.title)}</button></h3><p class="company">${escapeHtml(job.employer)}<span class="origin"> · ${escapeHtml(job.platform)}${job.expanded?' · PortalKit discovery':''}</span></p></div></div><p class="list-info">${escapeHtml(job.location)}${job.mode?" · "+escapeHtml(job.mode):""}<span class="when">${job.publishedAt?escapeHtml(dateText(date)):job.closing?"Closes "+escapeHtml(dateText(job.closing)):"Date unknown"}</span></p><div class="badges"><span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span data-evidence class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge licence-${job.licence}">${statusText[job.licence]}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span>${job.closing?'<span class="badge deadline">Apply by '+escapeHtml(dateText(job.closing.slice(0,10)+'T12:00:00'))+'</span>':''}</div>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.lastVerified?"Last checked "+escapeHtml(new Date(job.lastVerified).toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"short",timeStyle:"short"}))+" UK":job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):job.live?"PortalKit · Check original advert":"Open in source feed"}</span>`}<button type="button" aria-label="Save job" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply on company site ↗</a></div></article>`;}).join('');if(!retained)selectJob(visibleJobs[0]);else{
         for(const c of list.querySelectorAll('.job')){
           const active=c.dataset.url===selectedUrl;c.classList.toggle('selected',active);c.querySelector('.job-select').setAttribute('aria-pressed',String(active));
           if(c.dataset.url===anchor?.dataset.url)list.scrollTop+=c.getBoundingClientRect().top-oldY;
