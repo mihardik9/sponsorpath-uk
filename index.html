@@ -236,7 +236,24 @@ html{overscroll-behavior-y:none}
         <details id="paste-panel"><summary>Paste CV text</summary><p>Include a role title and examples of work you completed. Leave out contact details. Text stays in this browser.</p><textarea aria-label="CV experience" id="experience-text" autocomplete="off" spellcheck="false" rows="5" maxlength="150000"></textarea><button id="compare-text" type="button">Compare experience</button></details>
 </div></div>
 <span class="cv-note" id="cv-note" aria-live="polite"></span>
-<div class="workspace" id="workspace"><div class="listing"><div class="bar"><h1 id="results-title"><span id="role-heading"></span><span id="result-count" aria-live="polite">Checking sources…</span></h1><select id="order" aria-label="Sort by"><option value="">Sort by relevance</option><option value="early">Early careers first</option><option value="recent">Newest posted</option><option value="match">Best match</option><option value="closing">Closing soonest</option></select></div><div class="job-list" tabindex="0" aria-label="Job results" id="job-list" aria-live="polite"><div class="empty"><h3>Checking direct career feeds</h3><p>Checking recent postings and open deadlines.</p></div></div>
+<div class="workspace" id="workspace"><div class="listing"><div class="bar"><h1 id="results-title"><span id="role-heading"></span><span id="result-count" aria-live="polite">Checking sources…</span></h1><select id="order" aria-label="Sort by"><option value="">Sort by relevance</option><option value="early">Early careers first</option><option value="recent">Newest posted</option><option value="match">Best match</option><option value="closing">Closing soonest</option></select></div><div class="job-list" tabindex="0" aria-label="Job results" id="job-list" aria-live="polite"><section class="jobs-loading" aria-label="Finding jobs">
+        <div class="loading-intro">
+          <span class="loading-symbol" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <circle cx="10.5" cy="10.5" r="6"></circle><path d="m15 15 4.5 4.5"></path>
+            </svg>
+          </span>
+          <div>
+            <h2>Finding jobs</h2>
+            <p class="loading-note">Checking employer career pages. Results will appear here as they’re ready.</p>
+          </div>
+        </div>
+        <div class="loading-cards" aria-hidden="true">
+          <div class="loading-card"><i></i><div><b></b><b></b><b></b></div></div>
+          <div class="loading-card"><i></i><div><b></b><b></b><b></b></div></div>
+          <div class="loading-card"><i></i><div><b></b><b></b><b></b></div></div>
+        </div>
+      </section></div>
 <nav id="pages" class="filters" style="justify-content:center" aria-label="Job result pages" hidden></nav></div>      <aside class="job-detail" id="job-detail" aria-label="Selected job details"><p class="detail-placeholder">Select a vacancy to see its details.</p></aside></div>
     </section>
 </main>
@@ -265,6 +282,21 @@ function postingWindow(now=Date.now()){
     const state={jobs:[],cv:null,loading:false};
     const $=(id)=>document.getElementById(id);
     const list=$('job-list');
+    const loadingCard=list.querySelector('.jobs-loading').cloneNode(true);
+
+    function showJobLoading(){
+      $('role-heading').textContent='';
+      $('result-count').textContent='Finding jobs…';
+      $('show-jobs').textContent='Show jobs';
+      if(list.querySelector('.jobs-loading[data-active]'))return;
+      const card=loadingCard.cloneNode(true);
+      card.dataset.active='';
+      list.replaceChildren(card);
+      setTimeout(()=>{
+        if(!card.isConnected)return;
+        card.querySelector('.loading-note').textContent='Still checking employer sources. Jobs will appear automatically when they’re ready.';
+      },8500);
+    }
     const detail=$('job-detail'), workspace=$('workspace');
     let selectedUrl='', visibleJobs=[];
     const advertRequests=new Map();
@@ -845,9 +877,9 @@ return {rankJob,additive,identity};})();
 
 
       if(!keep)list.scrollTop=0;
+      if(!jobs.length&&(state.loading||pending)){showJobLoading();return}
       $('role-heading').textContent=$('query').value.trim()?$('query').value.trim()+' · ':''; $('result-count').textContent=jobs.length.toLocaleString('en-GB')+(jobs.length===1?' job':' jobs');
       $('show-jobs').textContent='Show '+$('result-count').textContent;
-      if(!jobs.length&&pending){list.innerHTML='<div class="empty">Checking employer portals…</div>';return}
       if(!jobs.length){list.innerHTML=`<div class="empty"><h3>${state.jobs.length?'No roles match these filters':'No live listings verified right now'}</h3><p>${state.jobs.length?'Try a different keyword or reset the filters.':'The site does not add sample vacancies. Try refreshing later or check the original employer career pages below.'}</p></div>`;return;}
       visibleJobs=jobs.slice((page-1)*size,endPage*size);list.innerHTML=visibleJobs.map(job=>{const m=job.cv;const date=job.publishedAt;return `<article class="job" data-url="${escapeHtml(job.applyUrl)}"><div class="job-heading"><span class="employer-mark" aria-hidden="true">${companyIcon(job.employer)}</span><div><h3><button type="button" class="job-select" aria-pressed="false" style="border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:0;cursor:pointer">${escapeHtml(job.title)}</button></h3><p class="company">${escapeHtml(job.employer)}<span class="origin"> · ${escapeHtml(job.platform)}${job.expanded?' · PortalKit discovery':''}</span></p></div></div><p class="list-info">${escapeHtml(job.location)}${job.mode?" · "+escapeHtml(job.mode):""}<span class="when">${job.publishedAt?escapeHtml(dateText(date)):job.closing?"Closes "+escapeHtml(dateText(job.closing)):"Date unknown"}</span></p><div class="badges"><span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span data-evidence class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge licence-${job.licence}">${statusText[job.licence]}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span>${job.closing?'<span class="badge deadline">Apply by '+escapeHtml(dateText(job.closing.slice(0,10)+'T12:00:00'))+'</span>':''}</div>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.lastVerified?"Last checked "+escapeHtml(new Date(job.lastVerified).toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"short",timeStyle:"short"}))+" UK":job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):job.live?"PortalKit · Check original advert":"Open in source feed"}</span>`}<button type="button" aria-label="Save job" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply on company site ↗</a></div></article>`;}).join('');if(!retained)selectJob(visibleJobs[0]);else{
         for(const c of list.querySelectorAll('.job')){
@@ -856,8 +888,8 @@ return {rankJob,additive,identity};})();
         }
       }
     }
-    async function loadJobs(){if(state.loading)return;state.loading=true;$('result-count').textContent='Checking original job sources…';$('last-checked').textContent='Checking sponsor register…';list.innerHTML='<div class="empty"><h3>Checking direct career feeds</h3><p>Only open roles from employer and trust boards will appear here.</p></div>';try{const response=await fetch('/api/jobs',{headers:{accept:'application/json'},signal:AbortSignal.timeout(55000)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Live verification is unavailable');browseJobs=Array.isArray(data.jobs)?data.jobs.filter(postingWindow()).map(j=>({...j,licence:j.agency||j.groupBoard||data.registerAvailable===false?'unknown':j.sponsorEntity?'matched':'missing',evidence:j.evidence==='licensed-silent'?'silent':j.evidence})):[];sourceData=data;mergeResults();const checked=data.checkedAt?new Date(data.checkedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'just now';const mode=({shared:'Saved results',refreshed:'Fresh results',fallback:'Refresh failed · Previous results',partial:'Partial results',uncached:'Live check'})[data.snapshot]||'Feeds checked';
-      $('last-checked').textContent=mode+' · '+checked+' · Register '+(data.registerAvailable===false?'unavailable':'checked');$('source-status').textContent=`${data.healthySourceCount??0} of ${data.sourceCount??0} sources responding`;if(data.issues?.length){$('status-dot').classList.add('warn');$('source-status').title=data.issues.map(x=>`${x.source}: ${x.message}`).join(' · ');}else{$('status-dot').classList.remove('warn');}render();}catch(error){$('last-checked').textContent='Unable to verify sources';$('source-status').textContent='Live source check unavailable';$('status-dot').classList.add('warn');if(liveReady||pending){render();return}const reason=error.name==='TimeoutError'?'The live check took too long.':error.message;list.innerHTML=`<div class="error"><h3>No unverified jobs shown</h3><p>${escapeHtml(reason)} Refresh the page to try the original sources again.</p></div>`;$('result-count').textContent='0 verified listings';}finally{state.loading=false;}}
+    async function loadJobs(){if(state.loading)return;state.loading=true;$('last-checked').textContent='Checking sponsor register…';if(!state.jobs.length)showJobLoading();try{const response=await fetch('/api/jobs',{headers:{accept:'application/json'},signal:AbortSignal.timeout(55000)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Live verification is unavailable');browseJobs=Array.isArray(data.jobs)?data.jobs.filter(postingWindow()).map(j=>({...j,licence:j.agency||j.groupBoard||data.registerAvailable===false?'unknown':j.sponsorEntity?'matched':'missing',evidence:j.evidence==='licensed-silent'?'silent':j.evidence})):[];sourceData=data;mergeResults();const checked=data.checkedAt?new Date(data.checkedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'just now';const mode=({shared:'Saved results',refreshed:'Fresh results',fallback:'Refresh failed · Previous results',partial:'Partial results',uncached:'Live check'})[data.snapshot]||'Feeds checked';
+      $('last-checked').textContent=mode+' · '+checked+' · Register '+(data.registerAvailable===false?'unavailable':'checked');$('source-status').textContent=`${data.healthySourceCount??0} of ${data.sourceCount??0} sources responding`;if(data.issues?.length){$('status-dot').classList.add('warn');$('source-status').title=data.issues.map(x=>`${x.source}: ${x.message}`).join(' · ');}else{$('status-dot').classList.remove('warn');}state.loading=false;render();}catch(error){state.loading=false;$('last-checked').textContent='Unable to verify sources';$('source-status').textContent='Live source check unavailable';$('status-dot').classList.add('warn');if(liveReady||pending){render();return}const reason=error.name==='TimeoutError'?'The live check took too long.':error.message;list.innerHTML=`<div class="error"><h3>No unverified jobs shown</h3><p>${escapeHtml(reason)} Try checking the employer sources again.</p><button class="secondary retry-jobs" type="button">Retry</button></div>`;$('result-count').textContent='Unable to load jobs';list.querySelector('.retry-jobs').onclick=()=>loadJobs();}finally{state.loading=false;}}
     $('search-form').addEventListener('submit',event=>{event.preventDefault();runSearch();$('query').blur();$('location').blur();});
     for(const id of fields)$(id).addEventListener('input',()=>{if(id==='query'||id==='location')resetSearch();render()});
     $('clear-filters').addEventListener('click',()=>{activeRole='all';fields.forEach(id=>$(id).value='');resetSearch();resetCV();drawer.close();$('more').setAttribute('aria-expanded','false');render();});

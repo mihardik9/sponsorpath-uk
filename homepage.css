@@ -130,3 +130,91 @@ main .shell.results{padding:7px 6px 0}
   padding:0;
   object-fit:fill;
 }
+
+.loading-intro{
+  display:flex;
+  align-items:center;
+  gap:14px;
+  padding:16px;
+  margin:0 0 12px;
+  background:#edf4ff;
+  border:1px solid #d0e1fc;
+  border-radius:12px;
+}
+.loading-symbol{
+  position:relative;
+  flex:0 0 46px;
+  width:46px;
+  height:46px;
+  display:grid;
+  place-items:center;
+  color:var(--blue);
+  border-radius:50%;
+  background:white;
+}
+.loading-symbol::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  border:2px solid #c4d7f5;
+  border-right-color:#087427;
+  border-top-color:var(--blue);
+  border-radius:50%;
+  animation:job-loading-rotate 1.1s linear infinite;
+}
+.loading-intro h2{font-size:16px;margin:0 0 4px}
+.loading-note{font-size:13px;line-height:1.45;color:#37455d;margin:0}
+.loading-card{
+  display:flex;
+  gap:13px;
+  align-items:flex-start;
+  padding:16px 14px;
+  margin-bottom:10px;
+  border:1px solid #dbe5f2;
+  border-radius:12px;
+}
+.loading-card>div{flex:1}
+.loading-card i,.loading-card b{
+  display:block;
+  background:#e8eef8;
+  border-radius:6px;
+  animation:job-loading-pulse 1.7s ease-in-out infinite alternate;
+}
+.loading-card i{width:42px;height:42px;flex:none}
+.loading-card b{width:72%;height:13px;margin:2px 0 9px}
+.loading-card b:nth-child(2){width:51%;height:10px}
+.loading-card b:nth-child(3){width:34%;height:14px;margin-bottom:0;border-radius:8px}
+.loading-card:nth-child(2) b:first-child{width:62%}
+.loading-card:nth-child(3) b:first-child{width:80%}
+.loading-card:nth-child(2) i,.loading-card:nth-child(2) b{animation-delay:-.3s}
+.loading-card:nth-child(3) i,.loading-card:nth-child(3) b{animation-delay:-.6s}
+@keyframes job-loading-rotate{to{transform:rotate(360deg)}}
+@keyframes job-loading-pulse{to{background:#f4f7fc}}
+@media(min-width:721px){
+  #workspace:has(.jobs-loading) #job-detail .detail-placeholder{visibility:hidden}
+  #workspace:has(.jobs-loading) #job-detail::before{
+    content:"";
+    display:block;
+    width:100%;
+    height:254px;
+    border-radius:10px;
+    background:
+      linear-gradient(#e8eef8 0 0) 0 0/58px 58px,
+      linear-gradient(#e8eef8 0 0) 77px 6px/40% 19px,
+      linear-gradient(#e8eef8 0 0) 77px 37px/29% 12px,
+      linear-gradient(#edf3fc 0 0) 0 82px/180px 34px,
+      linear-gradient(#edf3fc 0 0) 0 137px/100% 62px,
+      linear-gradient(#e8eef8 0 0) 0 224px/76% 11px,
+      linear-gradient(#e8eef8 0 0) 0 244px/55% 10px;
+    background-repeat:no-repeat;
+    animation:job-loading-fade 1.7s ease-in-out infinite alternate;
+  }
+  @keyframes job-loading-fade{to{opacity:.5}}
+}
+@media(max-width:720px){
+  .loading-intro{padding:12px;gap:10px}
+  .loading-symbol{flex-basis:40px;width:40px;height:40px}
+}
+@media(prefers-reduced-motion:reduce){
+  .loading-symbol::before,.loading-card i,.loading-card b,#workspace:has(.jobs-loading) #job-detail::before{animation:none}
+}
