@@ -2090,3 +2090,5 @@ module.exports=async function handler(req,res){
     return res.status(503).json({error:'No recent vacancy snapshot available. Try again later.',jobs:[]});
   }
 };
+
+module.exports.readHomeSnapshot=readHomeSnapshot;

@@ -360,7 +360,27 @@ function formatDetail(copy,job,label,desc,actions){
   const share=document.createElement('button');
   share.className='share';share.type='button';share.title='Copy job link';share.setAttribute('aria-label',share.title);
   share.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8 11l7-5M8 13l7 5"/></svg>';
-  share.onclick=async()=>{try{await navigator.clipboard.writeText(job.applyUrl);share.textContent='Copied'}catch{window.prompt('Copy job link',job.applyUrl)}};
+  share.title='Copy UK Sponsored Jobs link';share.setAttribute('aria-label',share.title);
+  share.onclick=async()=>{
+    share.disabled=true;
+    try{
+      let response;
+      for(let attempt=0;attempt<2;attempt++){
+        response=await fetch('/api/share-job',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({token:job.viewToken}),signal:AbortSignal.timeout(12000)
+        });
+        if(response.status!==404||attempt===1)break;
+        await new Promise(resolve=>setTimeout(resolve,700));
+      }
+      const data=await response.json();
+      if(!response.ok||!/^\/jobs\/[A-Za-z0-9_-]{16}$/.test(data.path))throw Error('Vacancy link is unavailable');
+      const url=new URL(data.path,'https://uksponsoredjobs.online').href;
+      try{await navigator.clipboard.writeText(url);share.textContent='Copied'}
+      catch{window.prompt('Copy UK Sponsored Jobs link',url)}
+    }catch{share.textContent='Try again';$('guidance').textContent='Could not prepare the vacancy link. Try sharing again.'}
+    finally{share.disabled=false}
+  };
   copy.querySelector('.job-heading').append(share);
   const skills=document.createElement('section');
   desc.after(skills);
