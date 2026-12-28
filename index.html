@@ -602,12 +602,14 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     function evidenceLabel(job){return job.evidenceSource==='unconfirmed'?'Sponsorship wording unverified':labels[job.evidence]||'Check advert';}
     function licenceLabel(job){return job.legalEmployer?(statusText[job.licence]||statusText.unknown):'Hiring entity unconfirmed';}
     function licenceWording(job){
-      if(!job.legalEmployer)return 'Hiring entity unconfirmed.';
+      if(!job.legalEmployer)return job.possibleSponsorEntity?
+        'Hiring entity unconfirmed. Possible register entry · '+job.possibleSponsorEntity:
+        'Hiring entity unconfirmed.';
       if(job.sponsorEntity)return 'Skilled Worker register match · '+job.sponsorEntity+(job.sponsorRating?' · '+job.sponsorRating:'');
       return licenceLabel(job)+' · '+job.legalEmployer;
     }
     function applyAdvert(job,data){
-      const fields=['description','evidence','evidenceQuote','evidenceSource','legalEmployer','registerChecked','licence','sponsorEntity','sponsorRating','sponsorRoute'];
+      const fields=['description','evidence','evidenceQuote','evidenceSource','legalEmployer','possibleSponsorEntity','registerChecked','licence','sponsorEntity','sponsorRating','sponsorRoute'];
       for(const field of fields)if(Object.prototype.hasOwnProperty.call(data,field))job[field]=data[field];
     }
     function mergeVerification(previous,next){
@@ -616,7 +618,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
         for(const field of ['evidence','evidenceQuote','evidenceSource'])copy[field]=next[field];
       }
       if(!previous.legalEmployer&&next.legalEmployer){
-        for(const field of ['legalEmployer','licence','registerChecked','sponsorEntity','sponsorRating','sponsorRoute'])copy[field]=next[field];
+        for(const field of ['legalEmployer','possibleSponsorEntity','licence','registerChecked','sponsorEntity','sponsorRating','sponsorRoute'])copy[field]=next[field];
       }
       return copy;
     }

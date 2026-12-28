@@ -2019,7 +2019,7 @@ async function queryPortalKit(query,location,part){
       employmentType:employmentType('',title,description),salary:clean(row.salary||'See original advert'),
       ...info,
       ...licenceFor({employer,applyUrl:url.href,location:locationText,
-        legalEmployer:legalName(row.legalEmployerName||row.legalEmployer?.name||row.hiringOrganization?.legalName||row.hiringOrganization?.name)},
+        legalEmployer:legalName(row.legalEmployerName||(typeof row.legalEmployer==='string'?row.legalEmployer:row.legalEmployer?.name)||row.hiringOrganization?.legalName||row.hiringOrganization?.name)},
         register?.legalSponsors||new Map(),Boolean(register?.legalSponsors))
     });
   }

@@ -175,7 +175,7 @@ const employerLogoCells = new Map([
 
 // Brand aliases are for the artwork only. They do not identify a sponsor licence holder.
 const employerLogoAliases = new Map([
-  ['amazon jobs','amazon'], ['amazon operations','amazon'], ['amazon uk services','amazon'],
+  ['amazon uk','amazon'], ['amazon jobs','amazon'], ['amazon operations','amazon'], ['amazon uk services','amazon'],
   ['amazon development centre (london)','amazon'], ['amazon development centre london','amazon'],
   ['barclays bank','barclays'], ['barclays bank uk','barclays'], ['barclays uk','barclays'],
   ['barclaycard','barclays'], ['barclays payments','barclays'],
