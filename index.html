@@ -241,6 +241,7 @@ html{overscroll-behavior-y:none}
     </section>
 </main>
   <div class="modal" id="cv-modal" role="dialog" aria-modal="true" aria-labelledby="cv-modal-title"><div class="modal-card"><h2 id="cv-modal-title">Use your CV for matching?</h2><p id="cv-modal-copy">Your CV will be read in this browser to compare its skills and experience with live job descriptions. It will not be uploaded, saved, or sent to employers.</p><p><strong>This comparison uses role titles, work examples and tools in available advert excerpts. It cannot verify eligibility or hiring chances.</strong></p><div class="modal-actions"><button class="secondary" id="cv-cancel" type="button">Cancel</button><button class="primary" id="cv-confirm" type="button">Analyse on this device</button></div></div></div>
+  <script src="/employer-logos.js"></script>
   <script>
 function postingWindow(now=Date.now()){
  const calendar=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -298,12 +299,24 @@ const iconDomains=new Map(Object.entries({
   'department for work and pensions':'gov.uk'
 }));
 function companyIcon(name){
-  const domain=iconDomains.get(name.trim().toLowerCase());
-  return escapeHtml(name.slice(0,2).toUpperCase())+(domain?
+  const initials=escapeHtml(name.slice(0,2).toUpperCase());
+  const key=name.trim().toLowerCase();
+  const sheet=typeof employerLogoCells==='undefined'?undefined:employerLogoCells.get(key);
+  if(sheet!==undefined){
+    const left=-(sheet%employerLogoColumns)*100;
+    const top=-Math.floor(sheet/employerLogoColumns)*100;
+    const width=employerLogoColumns*100;
+    const height=employerLogoRows*100;
+    return initials+'<span class="employer-logo-tile"><img loading="lazy" decoding="async" alt="" src="/employer-logos-v1.webp" style="left:'+left+'%;top:'+top+'%;width:'+width+'%;height:'+height+'%"></span>';
+  }
+  const domain=iconDomains.get(key);
+  return initials+(domain?
     '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="" src="https://www.google.com/s2/favicons?sz=128&amp;domain='+domain+'">':'');
 }
 document.addEventListener('error',event=>{
-  if(event.target.matches?.('.employer-mark img'))event.target.remove();
+  if(event.target.matches?.('.employer-mark img')){
+    (event.target.closest('.employer-logo-tile')||event.target).remove();
+  }
 },true);
 function formatDetail(copy,job,label,desc,actions){
   let panel=copy.querySelector('.live-sponsor');

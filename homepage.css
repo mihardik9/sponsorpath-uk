@@ -115,3 +115,18 @@ main .shell.results{padding:7px 6px 0}
   .band-inner .main-picks{scrollbar-width:none}
   #job-detail .card-bottom .apply,#job-detail .card-bottom button{font-size:13px;padding:7px 10px}
 }
+
+.employer-logo-tile{
+  position:absolute;
+  inset:3px;
+  display:block;
+  overflow:hidden;
+  border-radius:6px;
+}
+.employer-logo-tile img{
+  position:absolute;
+  max-width:none;
+  max-height:none;
+  padding:0;
+  object-fit:fill;
+}
