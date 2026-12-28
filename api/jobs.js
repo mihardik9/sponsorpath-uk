@@ -966,6 +966,7 @@ async function readDescription(key,res){
   return res.status(404).json({error:'Description unavailable'});
 }
 const jobArchive = require('../lib/job-archive.cjs');
+const { withViewToken } = require('../lib/view-token.cjs');
 const REFRESH_INTERVAL = jobArchive.RECENT_MS;
 let nextRefreshAttempt = 0;
 const due = checkedAt => Math.floor(Date.parse(checkedAt)/REFRESH_INTERVAL) !== Math.floor(Date.now()/REFRESH_INTERVAL);
@@ -2041,7 +2042,7 @@ async function liveSearch(req,res){
       const saved=keys.map(key=>savedIndex.get(key)).find(Boolean);
       if(!keys.some(key=>homeIndex.has(key))||saved)storedJobs.push({...job,matchedSearches:[searchKey]});
       const firstDiscoveredAt=saved?.firstDiscoveredAt||(!keys.some(key=>homeIndex.has(key))?stamp:null);
-      return firstDiscoveredAt?{...publicJob,firstDiscoveredAt}:publicJob;
+      return withViewToken(firstDiscoveredAt?{...publicJob,firstDiscoveredAt}:publicJob);
     });
     const persist=jobArchive.updateArchive(storedJobs).catch(error=>console.warn('Saving discovered vacancies failed',error.name));
     waitUntil(persist);
@@ -2075,7 +2076,7 @@ module.exports=async function handler(req,res){
     }
     if(req.query?.warm==='1'&&data?.snapshot==='fallback')res.setHeader('X-UK-Refresh','fallback');
     res.setHeader('Cache-Control',req.query?.warm==='1'?'no-store':'s-maxage=45, stale-while-revalidate=120');
-    const payload={...data,jobs,savedJobCount:saved.jobs.length};
+    const payload={...data,jobs:jobs.map(withViewToken),savedJobCount:saved.jobs.length};
     res.setHeader('Vary','Accept-Encoding');
     if(/\bgzip\b/i.test(req.headers?.['accept-encoding']||'')){
       const body=gzipSync(JSON.stringify(payload),{level:4});

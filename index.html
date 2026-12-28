@@ -169,8 +169,6 @@ html{overscroll-behavior-y:none}
 @media(max-width:720px){.workspace.detail-open .job-detail{padding-top:8px}.job-detail .detail-back{top:0}.main-picks #more{box-shadow:-4px 0 0 2px white}}
 
 </style>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
-  <script src="https://unpkg.com/mammoth@1.9.0/mammoth.browser.min.js" defer></script>
 <style>
 .job-detail .live-sponsor{margin:14px 0;padding:12px 15px;background:#f2f7fb;border-radius:8px;color:#233e56}
 .job-detail .live-sponsor h3{margin:0;font-size:16px}
@@ -183,7 +181,7 @@ html{overscroll-behavior-y:none}
   <header class="top"><div class="shell nav">
     <a class="brand" href="/"><img src="/uk-sponsored-jobs.jpg" alt="UK Sponsored Jobs" width="222" height="74"></a>
 <button id="find">Find jobs</button>
-<button type="button" class="saved-shortcut" id="saved-shortcut" aria-pressed="false">Saved jobs</button><button id="companies">Companies</button><button type="button" class="action" id="cv-toggle" aria-expanded="false" aria-controls="cv-options">Match CV</button>
+<button type="button" class="saved-shortcut" id="saved-shortcut" aria-pressed="false">Saved jobs</button><button id="companies">Companies</button><button type="button" id="privacy-settings" aria-controls="privacy-banner" aria-expanded="false">Privacy</button><button type="button" class="action" id="cv-toggle" aria-expanded="false" aria-controls="cv-options">Match CV</button>
   </div></header>
   <main>
 <section class="shell hero" aria-label="Job filters">
@@ -258,7 +256,22 @@ html{overscroll-behavior-y:none}
     </section>
 </main>
   <div class="modal" id="cv-modal" role="dialog" aria-modal="true" aria-labelledby="cv-modal-title"><div class="modal-card"><h2 id="cv-modal-title">Use your CV for matching?</h2><p id="cv-modal-copy">Your CV will be read in this browser to compare its skills and experience with live job descriptions. It will not be uploaded, saved, or sent to employers.</p><p><strong>This comparison uses role titles, work examples and tools in available advert excerpts. It cannot verify eligibility or hiring chances.</strong></p><div class="modal-actions"><button class="secondary" id="cv-cancel" type="button">Cancel</button><button class="primary" id="cv-confirm" type="button">Analyse on this device</button></div></div></div>
+  <section id="privacy-banner" class="privacy-banner" aria-labelledby="privacy-title" hidden>
+    <h2 id="privacy-title" tabindex="-1">Your privacy choices</h2>
+    <p>Essential storage remembers this choice and jobs you bookmark. You can also allow job-view analytics so we can count how many browsers open each vacancy.</p>
+    <div class="privacy-actions">
+      <button type="button" id="privacy-essential">Essential only</button>
+      <button type="button" id="privacy-analytics">Allow job analytics</button>
+    </div>
+    <p id="privacy-current" role="status"></p>
+    <details>
+      <summary>What we store</summary>
+      <p>With your permission, a random browser ID is used to count one view per vacancy. Public counts are totals. The ID expires after 180 days. You can change your choice at any time under Privacy.</p>
+    </details>
+  </section>
+  <script src="/job-privacy.js"></script>
   <script src="/employer-logos.js"></script>
+  <script src="/employer-domains.js"></script>
   <script>
 function postingWindow(now=Date.now()){
  const calendar=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -312,25 +325,6 @@ function postingWindow(now=Date.now()){
       return advertRequests.get(key);
     }
     // Only known employer domains. Never send search terms or job URLs to an icon provider.
-const iconDomains=new Map(Object.entries({
-  'lloyds banking group':'lloydsbankinggroup.com','jpmorgan chase':'jpmorganchase.com',hsbc:'hsbc.com',barclays:'barclays.co.uk',
-  'hampshire county council':'hants.gov.uk','liverpool city council':'liverpool.gov.uk','london borough of newham':'newham.gov.uk',
-  'sensor tower':'sensortower.com',grayce:'grayce.co.uk','version 1':'version1.com','take-two interactive':'take2games.com',
-  aecom:'aecom.com',playtech:'playtech.com',palantir:'palantir.com',whalar:'whalar.com','checkout.com':'checkout.com',
-  'kroo bank':'kroo.com','jane street':'janestreet.com',capgemini:'capgemini.com',addepar:'addepar.com','pa consulting':'paconsulting.com',
-  'taptap send':'taptapsend.com','frasers group':'frasers.group',huzzle:'huzzle.app',amazon:'amazon.co.uk',wise:'wise.com',
-  entain:'entaingroup.com',veeva:'veeva.com','bt group':'bt.com',encord:'encord.com',twilio:'twilio.com',ramboll:'ramboll.com',
-  google:'google.com',microsoft:'microsoft.com',apple:'apple.com',meta:'meta.com',tesco:'tesco.com',deloitte:'deloitte.com',
-  pwc:'pwc.com',kpmg:'kpmg.com',ey:'ey.com',accenture:'accenture.com',ibm:'ibm.com',oracle:'oracle.com',sap:'sap.com',
-  salesforce:'salesforce.com',servicenow:'servicenow.com',revolut:'revolut.com',monzo:'monzo.com',deliveroo:'deliveroo.co.uk',
-  'natwest group':'natwestgroup.com','standard chartered':'sc.com','goldman sachs':'goldmansachs.com','morgan stanley':'morganstanley.com',
-  arup:'arup.com',jacobs:'jacobs.com',airbus:'airbus.com','bae systems':'baesystems.com',siemens:'siemens.com',
-  gsk:'gsk.com',astrazeneca:'astrazeneca.com',vodafone:'vodafone.com',unilever:'unilever.com',spotify:'spotify.com',uber:'uber.com',
-  point72:'point72.com','oracle corp':'oracle.com',trainline:'thetrainline.com',wpp:'wpp.com',zopa:'zopa.com',
-  loveholidays:'loveholidays.com','ki insurance':'ki-insurance.com',
-  "laing o'rourke services limited":'laingorourke.com','belfast health and social care trust':'belfasttrust.hscni.net',
-  'department for work and pensions':'gov.uk'
-}));
 function companyIcon(name){
   const initials=escapeHtml(name.slice(0,2).toUpperCase());
   const key=name.trim().toLowerCase();
@@ -344,7 +338,7 @@ function companyIcon(name){
   }
   const domain=iconDomains.get(key);
   return initials+(domain?
-    '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="" src="https://www.google.com/s2/favicons?sz=128&amp;domain='+domain+'">':'');
+    '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="" src="/api/employer-icon?domain='+domain+'">':'');
 }
 document.addEventListener('error',event=>{
   if(event.target.matches?.('.employer-mark img')){
@@ -459,6 +453,13 @@ function formatDetail(copy,job,label,desc,actions){
       }
       const actions=copy.querySelector('.card-bottom');const salary=copy.querySelector('.salary');if(actions&&salary)salary.after(actions);
       formatDetail(copy,job,label,desc,actions);detail.append(copy);detail.scrollTop=0;
+      if(open||!matchMedia('(max-width:720px)').matches){
+        const views=document.createElement('p');
+        views.className='job-views';
+        views.hidden=true;
+        copy.querySelector('.company').after(views);
+        window.showJobViews?.(job,views,open);
+      }
       if(open){workspace.classList.add('detail-open');if(matchMedia('(max-width:720px)').matches){back.focus({preventScroll:true});}}
     }
     list.addEventListener('click',event=>{if(event.target.closest('a, [data-save]'))return;const card=event.target.closest('.job');if(card)selectJob(visibleJobs.find(j=>j.applyUrl===card.dataset.url),true);});
@@ -758,7 +759,7 @@ function additive(base,extra){
   if(i===undefined||(k.id&&key(jobs[i]).id&&k.id!==key(jobs[i]).id)){remember(k,jobs.length);jobs.push(j);continue}
   duplicates++;const prev=jobs[i],out={...prev};
   if(j.live&&!j.stored){out.stored=false;out.live=true;}
-  for(const field of ['publishedAt','postedDateIso','closingDate','closing','annual','mode','minimum','salary','detailKey','advertKey','archiveKey','firstDiscoveredAt','sponsorEntity','sponsorRating','sponsorRoute','evidenceQuote','reqId'])if((!out[field]||out[field]==='See original advert')&&j[field])out[field]=j[field];
+  for(const field of ['publishedAt','postedDateIso','closingDate','closing','annual','mode','minimum','salary','detailKey','advertKey','archiveKey','viewToken','firstDiscoveredAt','sponsorEntity','sponsorRating','sponsorRoute','evidenceQuote','reqId'])if((!out[field]||out[field]==='See original advert')&&j[field])out[field]=j[field];
   for(const f of ['snippet','description'])if((j[f]?.length||0)>(out[f]?.length||0))out[f]=j[f];
   if(!prev.sponsorEntity&&j.sponsorEntity)out.licence=j.licence;
   if(prev.evidence==='silent'&&j.evidence)out.evidence=j.evidence;
@@ -916,9 +917,25 @@ return {rankJob,additive,identity};})();
     $('search-form').addEventListener('submit',event=>{event.preventDefault();runSearch();$('query').blur();$('location').blur();});
     for(const id of fields)$(id).addEventListener('input',()=>{if(id==='query'||id==='location')resetSearch();render()});
     $('clear-filters').addEventListener('click',()=>{activeRole='all';fields.forEach(id=>$(id).value='');resetSearch();resetCV();drawer.close();$('more').setAttribute('aria-expanded','false');render();});
+    const cvScripts=new Map();
+    function loadCvScript(url){
+      if(!cvScripts.has(url)){
+        const task=new Promise((resolve,reject)=>{
+          const script=document.createElement('script');
+          script.src=url;
+          script.crossOrigin='anonymous';
+          script.referrerPolicy='no-referrer';
+          script.onload=resolve;
+          script.onerror=()=>reject(Error('The CV reader did not load. Try a plain text CV.'));
+          document.head.append(script);
+        }).catch(error=>{cvScripts.delete(url);throw error;});
+        cvScripts.set(url,task);
+      }
+      return cvScripts.get(url);
+    }
     let pendingFile=null;$('cv-file').addEventListener('change',event=>{const file=event.target.files?.[0];if(!file)return;pendingFile=file;$('cv-modal').classList.add('open');});
     $('cv-cancel').addEventListener('click',()=>{$('cv-modal').classList.remove('open');$('cv-file').value='';pendingFile=null;});
-    $('cv-confirm').addEventListener('click',async()=>{const file=pendingFile;if(!file)return;$('cv-modal').classList.remove('open');$('cv-note').classList.add('visible');$('cv-note').textContent='Reading CV on this device…';try{let text='';const ext=file.name.toLowerCase().split('.').pop();if(ext==='txt')text=await file.text();else if(ext==='pdf'){if(!window.pdfjsLib)throw new Error('PDF reader did not load. Try a .txt or .docx CV.');pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';const bytes=await file.arrayBuffer();const pdf=await pdfjsLib.getDocument({data:bytes,isEvalSupported:false}).promise;const pages=[];for(let i=1;i<=Math.min(pdf.numPages,20);i++){const p=await pdf.getPage(i);const c=await p.getTextContent();pages.push(c.items.map(x=>x.str).join(' '));}text=pages.join(' ');}else if(ext==='docx'){if(!window.mammoth)throw new Error('Word reader did not load. Try a .txt or .pdf CV.');const result=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});text=result.value;}else throw new Error('Please select a PDF, DOCX, or TXT CV.');analyseExperience(text);}catch(error){$('cv-note').textContent=error.message;state.cv=null;$('remove-cv').hidden=true;render();}finally{$('cv-file').value='';pendingFile=null;}});
+    $('cv-confirm').addEventListener('click',async()=>{const file=pendingFile;if(!file)return;$('cv-modal').classList.remove('open');$('cv-note').classList.add('visible');$('cv-note').textContent='Reading CV on this device…';try{let text='';const ext=file.name.toLowerCase().split('.').pop();if(ext==='txt')text=await file.text();else if(ext==='pdf'){if(!window.pdfjsLib)await loadCvScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';const bytes=await file.arrayBuffer();const pdf=await pdfjsLib.getDocument({data:bytes,isEvalSupported:false}).promise;const pages=[];for(let i=1;i<=Math.min(pdf.numPages,20);i++){const p=await pdf.getPage(i);const c=await p.getTextContent();pages.push(c.items.map(x=>x.str).join(' '));}text=pages.join(' ');}else if(ext==='docx'){if(!window.mammoth)await loadCvScript('https://unpkg.com/mammoth@1.9.0/mammoth.browser.min.js');const result=await mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()});text=result.value;}else throw new Error('Please select a PDF, DOCX, or TXT CV.');analyseExperience(text);}catch(error){$('cv-note').textContent=error.message;state.cv=null;$('remove-cv').hidden=true;render();}finally{$('cv-file').value='';pendingFile=null;}});
     $('reset-mobile').onclick=()=>$('clear-filters').click();
     const sizeWorkspace=()=>{
       const top=workspace.getBoundingClientRect().top+window.scrollY;

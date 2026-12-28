@@ -224,3 +224,45 @@ main .shell.results{padding:7px 6px 0}
   background:#e3efff;
   color:#093276;
 }
+
+.privacy-banner{
+  position:fixed;
+  z-index:5;
+  right:max(16px,env(safe-area-inset-right));
+  bottom:max(16px,env(safe-area-inset-bottom));
+  width:min(450px,calc(100vw - 32px));
+  max-height:calc(100dvh - 32px);
+  overflow:auto;
+  padding:19px;
+  border:1px solid #bfcfe6;
+  border-radius:14px;
+  background:#fff;
+  box-shadow:0 8px 28px #10244633;
+  color:#101626;
+}
+.privacy-banner[hidden],.job-views[hidden]{display:none}
+.privacy-banner h2{margin:0 0 8px;font-size:18px}
+.privacy-banner p{margin:0 0 12px;color:#30425e;font-size:14px;line-height:1.48}
+.privacy-banner details{font-size:13px;color:#30425e}
+.privacy-banner details p{margin:6px 0 0;font-size:13px}
+.privacy-banner summary{cursor:pointer}
+.privacy-banner #privacy-current:empty{display:none}
+.privacy-banner #privacy-current{margin:0 0 8px;font-size:13px}
+.privacy-actions{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+.privacy-actions button{
+  flex:1 1 130px;
+  min-height:42px;
+  padding:8px 10px;
+  background:#fff;
+  color:#062895;
+  border:1px solid #062895;
+  border-radius:8px;
+  font:700 14px Arial,sans-serif;
+  cursor:pointer;
+}
+.privacy-actions button:hover{background:#edf4ff}
+#job-detail .job-views{margin:5px 0;color:#44556e;font-size:13px;font-weight:600}
+@media(max-width:490px){
+  .top .nav #find{display:none}
+  .privacy-banner{padding:14px;bottom:max(10px,env(safe-area-inset-bottom))}
+}
