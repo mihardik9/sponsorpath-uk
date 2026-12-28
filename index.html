@@ -686,8 +686,8 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       const alias=Object.keys(categories).find(k=>categories[k][0].toLowerCase()===query.toLowerCase());
       const found=state.jobs.filter(j=>{
         const title=q.length?words(j.title):[];
-        return (j.live||recentDate(j))&&
-          ((j.live&&!j.stored || (j.stored&&q.length&&activeSearchKey&&j.matchedSearches?.includes(activeSearchKey))) ? matchRole(j,group) : (
+        return (j.live||q.length&&j.extraSearchMatch||recentDate(j))&&
+          ((q.length&&j.extraSearchMatch || j.live&&!j.stored || (j.stored&&q.length&&activeSearchKey&&j.matchedSearches?.includes(activeSearchKey))) ? matchRole(j,group) : (
             (q.length?((alias&&matchRole(j,alias))||q.every(w=>title.includes(w)||words(j.employer).includes(w))
               ||(j.stored&&q.every(w=>words(j.title+' '+j.description).includes(w)))):matchRole(j,group))
             && (/^(uk|united kingdom|gbr)$/i.test(loc)||words(loc).every(w=>words(j.location).includes(w))))) &&
@@ -820,6 +820,7 @@ function additive(base,extra){
   if(i===undefined||(k.id&&key(jobs[i]).id&&k.id!==key(jobs[i]).id)){remember(k,jobs.length);jobs.push(j);continue}
   duplicates++;const prev=jobs[i],out={...prev};
   if(j.live&&!j.stored){out.stored=false;out.live=true;}
+  if(j.extraSearchMatch)out.extraSearchMatch=true;
   for(const field of ['publishedAt','postedDateIso','closingDate','closing','annual','mode','minimum','salary','detailKey','advertKey','archiveKey','viewToken','firstDiscoveredAt','reqId'])if((!out[field]||out[field]==='See original advert')&&j[field])out[field]=j[field];
   for(const f of ['snippet','description'])if((j[f]?.length||0)>(out[f]?.length||0))out[f]=j[f];
   Object.assign(out,mergeVerification(prev,j));
@@ -880,7 +881,7 @@ return {rankJob,additive,identity};})();
       show(true);
       async function batch(part){
         try{
-          const r=await fetch('/api/jobs?'+new URLSearchParams({query,location,part:String(part)}),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(part==='direct'?68000:40000)])});
+          const r=await fetch('/api/jobs?'+new URLSearchParams({query,location,part:String(part)}),{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(part==='supplement'?8000:part==='direct'?68000:40000)])});
           if(!r.ok)throw Error();
           const d=await r.json();if(controller.signal.aborted)return null;
           if(!Array.isArray(d.jobs))throw Error();
@@ -890,9 +891,9 @@ return {rankJob,additive,identity};})();
           }
           show(true);
           return d.next;
-        }catch{if(controller.signal.aborted)return null;failed++;return typeof part==='number'&&part<5?part+1:null}
+        }catch{if(controller.signal.aborted||part==='supplement')return null;failed++;return typeof part==='number'&&part<5?part+1:null}
       }
-      await Promise.all([batch('direct'),(async()=>{let part=0;while(part!=null&&!controller.signal.aborted)part=await batch(part)})()]);
+      await Promise.all([batch('direct'),batch('supplement'),(async()=>{let part=0;while(part!=null&&!controller.signal.aborted)part=await batch(part)})()]);
       if(expansionTask===controller){show(false);expansionTask=null;stopExtra.hidden=true}
     }
     async function runSearch(){

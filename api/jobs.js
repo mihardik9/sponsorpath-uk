@@ -2036,6 +2036,16 @@ async function liveSearch(req,res){
   const location=(typeof req.body?.location==='string'?req.body.location.trim():'')||'United Kingdom';
   if(!query||query.length>250||location.length>150)return res.status(400).json({error:'Check search text and location.'});
   const part=req.body?.part;
+  if(part==='supplement'){
+    try{
+      const archive=await jobArchive.readArchive();
+      const jobs=additionalSearchMatches(archive.jobs,[],query,location,true);
+      return res.status(200).json({jobs,raw:jobs.length,duplicates:0,next:null});
+    }catch(error){
+      console.warn('Supplemental vacancy search unavailable',error.name);
+      return res.status(200).json({jobs:[],raw:0,duplicates:0,next:null});
+    }
+  }
   if(part!==undefined&&part!=='direct'&&!/^\d{1,4}$/.test(String(part)))return res.status(400).json({error:'Invalid batch'});
   const key=JSON.stringify([query.toLowerCase(),location.toLowerCase(),part]);
   if(!liveSearches.has(key))liveSearches.set(key,queryPortalKit(query,location,part).finally(()=>liveSearches.delete(key)));
@@ -2187,12 +2197,12 @@ async function collectExtraEmployers(cache,base,previous){
   if(succeeded.length)console.info('Additional employer refresh',succeeded.length,'sources',jobs.length,'vacancies');
 }
 
-function additionalSearchMatches(archive,jobs,query,location){
+function additionalSearchMatches(archive,jobs,query,location,includeLocal=false){
   const index=jobArchive.indexJobs(jobs);
-  return extraEmployers.directMatches(archive,query,location).flatMap(job=>{
+  return extraEmployers.directMatches(archive,query,location,{includeLocal}).flatMap(job=>{
     if(!jobArchive.isOpen(job)||jobArchive.jobKeys(job).some(key=>index.has(key)))return [];
     const {feedText,...publicJob}=job;
-    return [withViewToken(publicJob)];
+    return [withViewToken({...publicJob,extraSearchMatch:true})];
   });
 }
 
