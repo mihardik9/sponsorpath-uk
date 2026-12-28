@@ -7,9 +7,13 @@ if(copy)copy.addEventListener('click',async()=>{
 const description=document.getElementById('description');
 const endpoint=description?.dataset.endpoint;
 if(endpoint)fetch(endpoint,{signal:AbortSignal.timeout(18000)}).then(response=>response.ok?response.json():null).then(data=>{
-  if(!data?.description||data.description.length<description.textContent.length)return;
+  if(!data?.description)return;
   description.textContent=data.description;
   document.getElementById('description-title').textContent='Job description';
+  if(data.legalEmployer){
+    document.getElementById('sponsor-licence').textContent=data.sponsorEntity?'Register match · '+data.sponsorEntity:
+      (data.licence==='missing'?'No register match · ':'Licence unverified · ')+data.legalEmployer;
+  }
   const wording={
     stated:'Sponsorship stated in the advert',considered:'Sponsorship may be considered',
     silent:'The advert does not specify sponsorship',no:'No sponsorship offered',

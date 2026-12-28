@@ -1,3 +1,5 @@
+const { applySnapshotLicences, hiringEmployer, legalName, licenceFor, registerIndex } = require('../lib/employer-licence.cjs');
+
 const REGISTER_PAGE = "https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers";
 const ALLOWED_HOSTS = new Set(["job-boards.greenhouse.io", "boards.greenhouse.io", "jobs.ashbyhq.com", "jobs.lever.co"]);
 
@@ -100,8 +102,18 @@ async function reviewedJob(row,sponsors){
    if(closing&&closing<=uk)return null;
  }
  const source={kind:'reviewed',board:new URL(url).hostname,employer,sector,careerUrl:url,agency:false,legalNames:[employer]};
- const job=baseJob(source,findSponsor(source,sponsors),{},{id:url.replace(/\/$/,'').split('/').pop(),url,title,location,publishedAt,description,salary});
- return job?{...job,platform,closing:closing||job.closing}:null;
+ const post=jobSchema(html);
+ const verifiedText=advertText(html);
+ const job=baseJob(source,findSponsor(source,sponsors),post,{id:url.replace(/\/$/,'').split('/').pop(),url,title,location,publishedAt,description,salary});
+ if(!job)return null;
+ if(!verifiedText){
+   delete job.longText;
+   Object.assign(job,advertEvidence(''));
+ }else{
+   job.longText=verifiedText;
+   Object.assign(job,advertEvidence(verifiedText));
+ }
+ return {...job,platform,closing:closing||job.closing};
 }
 function mergeDirect(existing,extra){
  const key=j=>[j.employer,j.title,j.location.split(',')[0]].map(leadKey).join('|');
@@ -367,7 +379,7 @@ async function getRegister() {
     } else sponsors.set(key, { name, routes: route ? [route] : [], ratings: rating ? [rating] : [] });
   }
   if(!sponsors.size)throw Error('No Skilled Worker records');
-  return { sponsors, registerUrl: fullUrl };
+  return { sponsors, legalSponsors: registerIndex(sponsors.values()), registerUrl: fullUrl };
 }
 
 function normaliseName(value) {
@@ -479,7 +491,7 @@ function baseJob(source, sponsor, item, fields) {
   const description = clean(clean(fields.description || "")).replace(/&(?:amp;)*lt;.*?&(?:amp;)*gt;/gi," ");
   const closing=deadlineFor(item,description);
   if(closing&&closing<=ukTime(Date.now()))return null;
-  const evidence = sponsorshipEvidence(`${fields.title} ${description}`);
+  const info = advertEvidence(description);
   if (/talent pool|talent community|register your interest|expression of interest|speculative application|general application|future opportunities/i.test(fields.title)||!description || item.isListed===false) return null;
   if (!inUk(fields.location || "") || (/\b(?:USA|United States|Ontario|Massachusetts|Alabama|Australia|Canada|MA|AL|PA)\b/.test(fields.location)&&!/(England|United Kingdom|\bUK\b)/i.test(fields.location))) return null;
   if (!linkIsFromSource(fields.url || "", source)) return null;
@@ -488,14 +500,15 @@ function baseJob(source, sponsor, item, fields) {
     title: clean(fields.title || "Untitled role"),
     employer: source.employer,
     ...details(fields.title,description,fields.location,fields.salary,item.workplaceType||item.workplace_type||item.location?.workplaceType),
+    legalEmployer: fields.legalEmployer || legalName(item.hiringOrganization?.legalName || item.hiringOrganization?.name) || (!source.agency && !source.group ? sponsor?.name : null),
+    licence: sponsor ? "matched" : "unknown",
     sponsorEntity: sponsor?.name||null,
     sponsorRating: sponsor?.ratings.join("; ")||"",
     sponsorRoute: sponsor?.routes.join("; ")||"",
     location: clean(fields.location || "United Kingdom"),
     employmentType: employmentType(fields.type || "", fields.title || "", description),
     salary: clean(fields.salary || "") || "Not stated in the advert",
-    evidence,
-    evidenceQuote: evidence !== "silent" ? findEvidenceQuote(description,evidence) : "",
+    ...info,
     level:level(fields.title,description),
     platform:({workable:"Workable",greenhouse:"Greenhouse",ashby:"Ashby",lever:"Lever",smart:"SmartRecruiters"})[source.kind],
     description: summary(description).slice(0,570), longText:description,
@@ -959,7 +972,7 @@ async function readDescription(key,res){
       const description=packed&&JSON.parse(gunzipSync(Buffer.from(packed,'base64')).toString())[m[2]];
       if(description){
         res.setHeader('Cache-Control','public, max-age=1800, s-maxage=3600');
-        return res.status(200).json({description});
+        return res.status(200).json({description,...advertEvidence(description)});
       }
     }catch{}
   }
@@ -1032,6 +1045,7 @@ function combineSavedJobs(base,saved){
   for(const stored of saved.jobs){
     const {feedText,...job}=stored;
     if(!jobArchive.isOpen(job,now,uk))continue;
+    if(!job.evidenceSource)Object.assign(job,advertEvidence(feedText||''));
     const keys=jobArchive.jobKeys(job);
     const match=keys.map(key=>index.get(key)).find(Boolean);
     if(match){
@@ -1390,11 +1404,12 @@ function portalJob(site,register,url,job,fallback={}){
   location=location.replace(/\s+Other locations:.*$/i,'').replace(/,\s*(?:UK|GBR?),\s*UK$/i,', UK').replace(/,\s*,/g,',');
   if(!portalUK(location))return null;
   if(!inUk(location))location+=', UK';
-  const entity=job.hiringOrganization?.name||fallback.entity||'';
-  const names=[legal,entity,employer].filter(Boolean);
+  const entity=legalName(job.hiringOrganization?.legalName || job.hiringOrganization?.name || fallback.entity);
+  const identified=entity||legalName(legal)||hiringEmployer({employer,applyUrl:url,location});
+  const names=[identified].filter(Boolean);
   const source={kind:'reviewed',board:u.hostname,careerUrl:url,employer,sector,agency:false,legalNames:names};
   const sponsor=findSponsor(source,register);
-  const j=baseJob(source,sponsor,job,{id:url,url,title,location,description,publishedAt:job.datePosted||fallback.posted||null,updatedAt:job.dateModified||null,type:[].concat(job.employmentType||fallback.type||'').join(' ').replace(/_/g,' ')});
+  const j=baseJob(source,sponsor,job,{id:url,url,title,location,description,publishedAt:job.datePosted||fallback.posted||null,updatedAt:job.dateModified||null,type:[].concat(job.employmentType||fallback.type||'').join(' ').replace(/_/g,' '),legalEmployer:identified});
   if(!j)return null;
   if(fallback.end)j.closing=[j.closing,parseDeadline(fallback.end)].filter(Boolean).sort()[0]||null;
   return {...j,platform,sourceUrl:home,groupBoard:!sponsor&&!legal&&!entity};
@@ -1430,7 +1445,7 @@ async function fromWorkday(site,register){
     if(countryName&&!/United Kingdom|Great Britain|^GBR?$/i.test(countryName)&&!d.additionalLocations?.some(portalUK))return null;
     const loc=(countryName&&/United Kingdom/i.test(countryName)||site[1]==='Santander'&&/milton keynes|redhill|united kingdom/i.test(location))?location+', UK':location;
     const url=home.href+row.externalPath;
-    return portalJob(site,register,url,{}, {title:d.title,location:loc,description:d.jobDescription,posted:d.startDate,end:d.endDate,type:d.timeType});
+    return portalJob(site,register,url,{}, {title:d.title,location:loc,description:d.jobDescription,posted:d.startDate,end:d.endDate,type:d.timeType,entity:d.legalEmployer?.name||d.legalEmployerName});
   });
 }
 async function portalDetails(rows,one){
@@ -1619,7 +1634,7 @@ async function crawlerFeed(site,register){
     for(const x of data.jobs||[]){
       if(!/^(GBR?|United Kingdom|UK)$/i.test(x.country_code||x.country))continue;
       add(x.job_path,/^\/en\/jobs\/\d+(?:\/|$)/,{title:x.title,location:[x.city,'UK'].filter(Boolean).join(', '),posted:crawlerDate(x.posted_date),
-        description:[x.description||x.description_short,x.basic_qualifications,x.preferred_qualifications].filter(Boolean).join(' ')});
+        entity:x.legal_employer||x.company_name,description:[x.description||x.description_short,x.basic_qualifications,x.preferred_qualifications].filter(Boolean).join(' ')});
     }
   }else if(name==='Goldman Sachs'){
     const body={operationName:'GetRoles',variables:{searchQueryInput:{page:{pageSize:50,pageNumber:0},sort:{sortStrategy:'POSTED_DATE',sortOrder:'DESC'},
@@ -1789,37 +1804,14 @@ async function collect(previous){
 
 // Use the same employer adapters as PortalKit. Never forward CVs, cookies or local filters.
 const liveSearches=new Map();
-const portalHosts=new Set(["lbg.wd3.myworkdayjobs.com","aviva.wd1.myworkdayjobs.com","gsk.wd5.myworkdayjobs.com","shell.wd3.myworkdayjobs.com","unilever.wd3.myworkdayjobs.com","relx.wd3.myworkdayjobs.com","rollsroyce.wd3.myworkdayjobs.com","centrica.wd3.myworkdayjobs.com","gsknch.wd3.myworkdayjobs.com","abrdn.wd3.myworkdayjobs.com","mgpru.wd3.myworkdayjobs.com","hiscox.wd3.myworkdayjobs.com","halma.wd3.myworkdayjobs.com","riotinto.wd3.myworkdayjobs.com","howdenjoinerylimited.wd103.myworkdayjobs.com","convatec.wd1.myworkdayjobs.com","smithnephew.wd5.myworkdayjobs.com","iaggbs.wd103.myworkdayjobs.com","icg.wd3.myworkdayjobs.com","landsecurities.wd3.myworkdayjobs.com","weir.wd3.myworkdayjobs.com","prudential.wd3.myworkdayjobs.com","3i.wd103.myworkdayjobs.com","ekeq.fa.em2.oraclecloud.com","fa-eqid-saasfaprod1.fa.ocs.oraclecloud.com","hdhe.fa.em3.oraclecloud.com","hcog.fa.em2.oraclecloud.com","fa-enor-saasfaprod1.fa.ocs.oraclecloud.com","hccz.fa.em3.oraclecloud.com","fa-evax-saasfaprod1.fa.ocs.oraclecloud.com","erey.fa.em3.oraclecloud.com","invisors.wd503.myworkdayjobs.com","mufgub.wd3.myworkdayjobs.com","umusic.wd5.myworkdayjobs.com","dxctechnology.wd1.myworkdayjobs.com","brambles.wd5.myworkdayjobs.com","interpublic.wd5.myworkdayjobs.com","leonardocompany.wd3.myworkdayjobs.com","firstcentral.wd3.myworkdayjobs.com","capgroup.wd1.myworkdayjobs.com","cw.wd1.myworkdayjobs.com","tsys.wd1.myworkdayjobs.com","mearsgroup.wd3.myworkdayjobs.com","matthey.wd3.myworkdayjobs.com","frontiereconomics.wd3.myworkdayjobs.com","ceh.wd3.myworkdayjobs.com","nexperia.wd3.myworkdayjobs.com","clearwateranalytics.wd1.myworkdayjobs.com","southernwater.wd3.myworkdayjobs.com","visa.wd5.myworkdayjobs.com","livenation.wd503.myworkdayjobs.com","bbinsurance.wd1.myworkdayjobs.com","corpay.wd103.myworkdayjobs.com","worldpay.wd5.myworkdayjobs.com","edenpeople.wd3.myworkdayjobs.com","nttlimited.wd3.myworkdayjobs.com","ig.wd103.myworkdayjobs.com","cdw.wd5.myworkdayjobs.com","slihrms.wd3.myworkdayjobs.com","medtronic.wd1.myworkdayjobs.com","nasdaq.wd1.myworkdayjobs.com","thomsonreuters.wd5.myworkdayjobs.com","stagecoach.wd3.myworkdayjobs.com","boeing.wd1.myworkdayjobs.com","globalhr.wd5.myworkdayjobs.com","genpact.wd108.myworkdayjobs.com","entrust.wd1.myworkdayjobs.com","brunswick.wd1.myworkdayjobs.com","fa-evxn-saasfaukgovprod1.fa.ocs.oraclecloud.com","fa-evad-saasfaprod1.fa.ocs.oraclecloud.com","fa-euxy-saasfaprod1.fa.ocs.oraclecloud.com","jpmc.fa.oraclecloud.com","cun.fa.em2.oraclecloud.com","dnn.fa.em2.oraclecloud.com","hcnq.fa.em2.oraclecloud.com","brindley-iamgme.fa.ocs.oraclecloud.com","fa-ewmy-saasfaprod1.fa.ocs.oraclecloud.com","fa-ertb-saasfaprod1.fa.ocs.oraclecloud.com","ejqe.fa.em2.oraclecloud.com","geduglobal-iabmbn.fa.ocs.oraclecloud.com","fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com","fa-evdq-saasfaprod1.fa.ocs.oraclecloud.com","ecqf.fa.em2.oraclecloud.com","eofe.fa.us2.oraclecloud.com","eeho.fa.us2.oraclecloud.com","hdpc.fa.us2.oraclecloud.com","ibqbjb.fa.ocs.oraclecloud.com","hdjq.fa.us2.oraclecloud.com","salesforce.wd12.myworkdayjobs.com","capitalone.wd12.myworkdayjobs.com","pfizer.wd1.myworkdayjobs.com","workday.wd5.myworkdayjobs.com","adobe.wd5.myworkdayjobs.com","nvidia.wd5.myworkdayjobs.com","thermofisher.wd5.myworkdayjobs.com","lseg.wd3.myworkdayjobs.com","astrazeneca.wd3.myworkdayjobs.com","diageo.wd3.myworkdayjobs.com","novartis.wd3.myworkdayjobs.com","sanofi.wd3.myworkdayjobs.com","bpinternational.wd3.myworkdayjobs.com","pwc.wd3.myworkdayjobs.com","accenture.wd103.myworkdayjobs.com","lloyds.wd3.myworkdayjobs.com","jobs.nationalgrid.com","careers.computacenter.com","www.admiraljobs.co.uk","www.careers.severntrent.com","careers.unitedutilities.com","apply.britishsugar.co.uk","careers.dcc.ie","careers.bat.com","www.ccep.jobs","careers.metlen.com","careers.sse.com","jobs.impbrands.com","www.britishland.com","www.balfourbeatty.com","apply.tesco-careers.com","www.compass-careers.co.uk","jobs.games-workshop.com","www.ithacaenergy.com","www.endeavourmining.com","imicriticalengineering.hire.trakstar.com","careers.coca-colahellenic.com","jobs.natwestgroup.com","careers-kingfisher2.icims.com","careers.investec.co.uk","www.premierinncareers.com","careers.ba.com","careers.abagri.com","jobsearch.baesystems.com","jobs.barrattcareers.co.uk","careers.jdplc.com","careers-rws.icims.com","careers-uk-merlinentertainments.icims.com","careers-nomadfoods.icims.com","careers-changegrowlive.icims.com","citi.eightfold.ai","morganstanley.eightfold.ai","careers.qualcomm.com","paypal.eightfold.ai","eaton.eightfold.ai","slb.eightfold.ai","dexcom.eightfold.ai","apply.careers.microsoft.com","jobs.vodafone.com","jobs.ericsson.com","jobs.standardchartered.com","jobs.bt.com","careers.reckitt.com","burberrycareers.com","careers.capgemini.com","jobdetails.nestle.com","jobs.babcockinternational.com","careers.qinetiq.com","careers.gknaerospace.com","careers.bureauveritas.com","careers.mondigroup.com","careers.magairports.com","careers.g4s.com","jobs.coop.co.uk","careers.tuigroup.com","careers.bdo.co.uk","search.jobs.barclays","careers.nttdata.com","careers.thalesgroup.com","careers.dhl.com","careers.mastercard.com","careers.geaerospace.com","careers.abb","jobs.kuehne-nagel.com","www.careers.philips.com","careers.wipro.com","jobs.atos.net","careers.arm.com","apply.hp.com","portal.careers.hsbc.com","careers.haleon.com","apply.deloitte.co.uk","careers.ey.com","careers.loreal.com","careers.unilever.com","jobs.gsk.com","careers.convatec.com","wd3.myworkdaysite.com","accenture.wd103.myworkdayjobs.com","adobe.wd5.myworkdayjobs.com","amazon.jobs","api-higher.gs.com","api.smartrecruiters.com","apply.careers.microsoft.com","apply.deloitte.co.uk","apply.hp.com","astrazeneca.wd3.myworkdayjobs.com","beta.jobs.nhs.uk","bpinternational.wd3.myworkdayjobs.com","burberrycareers.com","capitalone.wd12.myworkdayjobs.com","careers.abb","careers.arm.com","careers.bdo.co.uk","careers.bureauveritas.com","careers.capgemini.com","careers.cognizant.com","careers.dhl.com","careers.ey.com","careers.g4s.com","careers.geaerospace.com","careers.gknaerospace.com","careers.google.com","careers.loreal.com","careers.magairports.com","careers.mastercard.com","careers.mondigroup.com","careers.nttdata.com","careers.qinetiq.com","careers.qualcomm.com","careers.reckitt.com","careers.ryanair.com","careers.thalesgroup.com","careers.tuigroup.com","careers.wipro.com","citi.com","citi.eightfold.ai","dexcom.com","dexcom.eightfold.ai","diageo.wd3.myworkdayjobs.com","eaton.com","eaton.eightfold.ai","eeho.fa.us2.oraclecloud.com","eofe.fa.us2.oraclecloud.com","ericsson.com","explore.jobs.netflix.net","geaerospace.wd5.myworkdayjobs.com","greenhouse.io","hdjq.fa.us2.oraclecloud.com","hdpc.fa.us2.oraclecloud.com","higher.gs.com","hp.com","ibqbjb.fa.ocs.oraclecloud.com","icims.com","jobdetails.nestle.com","jobs.atos.net","jobs.babcockinternational.com","jobs.bt.com","jobs.coop.co.uk","jobs.ericsson.com","jobs.kuehne-nagel.com","jobs.smartrecruiters.com","jobs.standardchartered.com","jobs.vodafone.com","lever.co","lloyds.wd3.myworkdayjobs.com","lseg.wd3.myworkdayjobs.com","mastercard.wd1.myworkdayjobs.com","microsoft.com","morganstanley.com","morganstanley.eightfold.ai","myworkdayjobs.com","netflix.com","novartis.wd3.myworkdayjobs.com","nttdata.jobs","nttlimited.wd3.myworkdayjobs.com","nvidia.wd5.myworkdayjobs.com","oraclecloud.com","paypal.com","paypal.eightfold.ai","pfizer.wd1.myworkdayjobs.com","philips.wd3.myworkdayjobs.com","pwc.wd3.myworkdayjobs.com","qualcomm.com","salesforce.wd12.myworkdayjobs.com","sanofi.wd3.myworkdayjobs.com","search.jobs.barclays","slb.com","slb.eightfold.ai","thales.wd3.myworkdayjobs.com","thermofisher.wd5.myworkdayjobs.com","vodafone.com","workable.com","workday.wd5.myworkdayjobs.com","www.amazon.jobs","www.careers.philips.com","www.google.com","www.jaguarlandrovercareers.com","www.jobs.nhs.uk"]);
+const portalHosts=new Set(['atoz.amazon','www.healthjobsuk.com','www.findapprenticeship.service.gov.uk','careers.smartrecruiters.com','jobs.smartrecruiters.com','www.workable.com','apply.workable.com',...ALLOWED_HOSTS,"lbg.wd3.myworkdayjobs.com","aviva.wd1.myworkdayjobs.com","gsk.wd5.myworkdayjobs.com","shell.wd3.myworkdayjobs.com","unilever.wd3.myworkdayjobs.com","relx.wd3.myworkdayjobs.com","rollsroyce.wd3.myworkdayjobs.com","centrica.wd3.myworkdayjobs.com","gsknch.wd3.myworkdayjobs.com","abrdn.wd3.myworkdayjobs.com","mgpru.wd3.myworkdayjobs.com","hiscox.wd3.myworkdayjobs.com","halma.wd3.myworkdayjobs.com","riotinto.wd3.myworkdayjobs.com","howdenjoinerylimited.wd103.myworkdayjobs.com","convatec.wd1.myworkdayjobs.com","smithnephew.wd5.myworkdayjobs.com","iaggbs.wd103.myworkdayjobs.com","icg.wd3.myworkdayjobs.com","landsecurities.wd3.myworkdayjobs.com","weir.wd3.myworkdayjobs.com","prudential.wd3.myworkdayjobs.com","3i.wd103.myworkdayjobs.com","ekeq.fa.em2.oraclecloud.com","fa-eqid-saasfaprod1.fa.ocs.oraclecloud.com","hdhe.fa.em3.oraclecloud.com","hcog.fa.em2.oraclecloud.com","fa-enor-saasfaprod1.fa.ocs.oraclecloud.com","hccz.fa.em3.oraclecloud.com","fa-evax-saasfaprod1.fa.ocs.oraclecloud.com","erey.fa.em3.oraclecloud.com","invisors.wd503.myworkdayjobs.com","mufgub.wd3.myworkdayjobs.com","umusic.wd5.myworkdayjobs.com","dxctechnology.wd1.myworkdayjobs.com","brambles.wd5.myworkdayjobs.com","interpublic.wd5.myworkdayjobs.com","leonardocompany.wd3.myworkdayjobs.com","firstcentral.wd3.myworkdayjobs.com","capgroup.wd1.myworkdayjobs.com","cw.wd1.myworkdayjobs.com","tsys.wd1.myworkdayjobs.com","mearsgroup.wd3.myworkdayjobs.com","matthey.wd3.myworkdayjobs.com","frontiereconomics.wd3.myworkdayjobs.com","ceh.wd3.myworkdayjobs.com","nexperia.wd3.myworkdayjobs.com","clearwateranalytics.wd1.myworkdayjobs.com","southernwater.wd3.myworkdayjobs.com","visa.wd5.myworkdayjobs.com","livenation.wd503.myworkdayjobs.com","bbinsurance.wd1.myworkdayjobs.com","corpay.wd103.myworkdayjobs.com","worldpay.wd5.myworkdayjobs.com","edenpeople.wd3.myworkdayjobs.com","nttlimited.wd3.myworkdayjobs.com","ig.wd103.myworkdayjobs.com","cdw.wd5.myworkdayjobs.com","slihrms.wd3.myworkdayjobs.com","medtronic.wd1.myworkdayjobs.com","nasdaq.wd1.myworkdayjobs.com","thomsonreuters.wd5.myworkdayjobs.com","stagecoach.wd3.myworkdayjobs.com","boeing.wd1.myworkdayjobs.com","globalhr.wd5.myworkdayjobs.com","genpact.wd108.myworkdayjobs.com","entrust.wd1.myworkdayjobs.com","brunswick.wd1.myworkdayjobs.com","fa-evxn-saasfaukgovprod1.fa.ocs.oraclecloud.com","fa-evad-saasfaprod1.fa.ocs.oraclecloud.com","fa-euxy-saasfaprod1.fa.ocs.oraclecloud.com","jpmc.fa.oraclecloud.com","cun.fa.em2.oraclecloud.com","dnn.fa.em2.oraclecloud.com","hcnq.fa.em2.oraclecloud.com","brindley-iamgme.fa.ocs.oraclecloud.com","fa-ewmy-saasfaprod1.fa.ocs.oraclecloud.com","fa-ertb-saasfaprod1.fa.ocs.oraclecloud.com","ejqe.fa.em2.oraclecloud.com","geduglobal-iabmbn.fa.ocs.oraclecloud.com","fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com","fa-evdq-saasfaprod1.fa.ocs.oraclecloud.com","ecqf.fa.em2.oraclecloud.com","eofe.fa.us2.oraclecloud.com","eeho.fa.us2.oraclecloud.com","hdpc.fa.us2.oraclecloud.com","ibqbjb.fa.ocs.oraclecloud.com","hdjq.fa.us2.oraclecloud.com","salesforce.wd12.myworkdayjobs.com","capitalone.wd12.myworkdayjobs.com","pfizer.wd1.myworkdayjobs.com","workday.wd5.myworkdayjobs.com","adobe.wd5.myworkdayjobs.com","nvidia.wd5.myworkdayjobs.com","thermofisher.wd5.myworkdayjobs.com","lseg.wd3.myworkdayjobs.com","astrazeneca.wd3.myworkdayjobs.com","diageo.wd3.myworkdayjobs.com","novartis.wd3.myworkdayjobs.com","sanofi.wd3.myworkdayjobs.com","bpinternational.wd3.myworkdayjobs.com","pwc.wd3.myworkdayjobs.com","accenture.wd103.myworkdayjobs.com","lloyds.wd3.myworkdayjobs.com","jobs.nationalgrid.com","careers.computacenter.com","www.admiraljobs.co.uk","www.careers.severntrent.com","careers.unitedutilities.com","apply.britishsugar.co.uk","careers.dcc.ie","careers.bat.com","www.ccep.jobs","careers.metlen.com","careers.sse.com","jobs.impbrands.com","www.britishland.com","www.balfourbeatty.com","apply.tesco-careers.com","www.compass-careers.co.uk","jobs.games-workshop.com","www.ithacaenergy.com","www.endeavourmining.com","imicriticalengineering.hire.trakstar.com","careers.coca-colahellenic.com","jobs.natwestgroup.com","careers-kingfisher2.icims.com","careers.investec.co.uk","www.premierinncareers.com","careers.ba.com","careers.abagri.com","jobsearch.baesystems.com","jobs.barrattcareers.co.uk","careers.jdplc.com","careers-rws.icims.com","careers-uk-merlinentertainments.icims.com","careers-nomadfoods.icims.com","careers-changegrowlive.icims.com","citi.eightfold.ai","morganstanley.eightfold.ai","careers.qualcomm.com","paypal.eightfold.ai","eaton.eightfold.ai","slb.eightfold.ai","dexcom.eightfold.ai","apply.careers.microsoft.com","jobs.vodafone.com","jobs.ericsson.com","jobs.standardchartered.com","jobs.bt.com","careers.reckitt.com","burberrycareers.com","careers.capgemini.com","jobdetails.nestle.com","jobs.babcockinternational.com","careers.qinetiq.com","careers.gknaerospace.com","careers.bureauveritas.com","careers.mondigroup.com","careers.magairports.com","careers.g4s.com","jobs.coop.co.uk","careers.tuigroup.com","careers.bdo.co.uk","search.jobs.barclays","careers.nttdata.com","careers.thalesgroup.com","careers.dhl.com","careers.mastercard.com","careers.geaerospace.com","careers.abb","jobs.kuehne-nagel.com","www.careers.philips.com","careers.wipro.com","jobs.atos.net","careers.arm.com","apply.hp.com","portal.careers.hsbc.com","careers.haleon.com","apply.deloitte.co.uk","careers.ey.com","careers.loreal.com","careers.unilever.com","jobs.gsk.com","careers.convatec.com","wd3.myworkdaysite.com","accenture.wd103.myworkdayjobs.com","adobe.wd5.myworkdayjobs.com","amazon.jobs","api-higher.gs.com","api.smartrecruiters.com","apply.careers.microsoft.com","apply.deloitte.co.uk","apply.hp.com","astrazeneca.wd3.myworkdayjobs.com","beta.jobs.nhs.uk","bpinternational.wd3.myworkdayjobs.com","burberrycareers.com","capitalone.wd12.myworkdayjobs.com","careers.abb","careers.arm.com","careers.bdo.co.uk","careers.bureauveritas.com","careers.capgemini.com","careers.cognizant.com","careers.dhl.com","careers.ey.com","careers.g4s.com","careers.geaerospace.com","careers.gknaerospace.com","careers.google.com","careers.loreal.com","careers.magairports.com","careers.mastercard.com","careers.mondigroup.com","careers.nttdata.com","careers.qinetiq.com","careers.qualcomm.com","careers.reckitt.com","careers.ryanair.com","careers.thalesgroup.com","careers.tuigroup.com","careers.wipro.com","citi.com","citi.eightfold.ai","dexcom.com","dexcom.eightfold.ai","diageo.wd3.myworkdayjobs.com","eaton.com","eaton.eightfold.ai","eeho.fa.us2.oraclecloud.com","eofe.fa.us2.oraclecloud.com","ericsson.com","explore.jobs.netflix.net","geaerospace.wd5.myworkdayjobs.com","greenhouse.io","hdjq.fa.us2.oraclecloud.com","hdpc.fa.us2.oraclecloud.com","higher.gs.com","hp.com","ibqbjb.fa.ocs.oraclecloud.com","icims.com","jobdetails.nestle.com","jobs.atos.net","jobs.babcockinternational.com","jobs.bt.com","jobs.coop.co.uk","jobs.ericsson.com","jobs.kuehne-nagel.com","jobs.smartrecruiters.com","jobs.standardchartered.com","jobs.vodafone.com","lever.co","lloyds.wd3.myworkdayjobs.com","lseg.wd3.myworkdayjobs.com","mastercard.wd1.myworkdayjobs.com","microsoft.com","morganstanley.com","morganstanley.eightfold.ai","myworkdayjobs.com","netflix.com","novartis.wd3.myworkdayjobs.com","nttdata.jobs","nttlimited.wd3.myworkdayjobs.com","nvidia.wd5.myworkdayjobs.com","oraclecloud.com","paypal.com","paypal.eightfold.ai","pfizer.wd1.myworkdayjobs.com","philips.wd3.myworkdayjobs.com","pwc.wd3.myworkdayjobs.com","qualcomm.com","salesforce.wd12.myworkdayjobs.com","sanofi.wd3.myworkdayjobs.com","search.jobs.barclays","slb.com","slb.eightfold.ai","thales.wd3.myworkdayjobs.com","thermofisher.wd5.myworkdayjobs.com","vodafone.com","workable.com","workday.wd5.myworkdayjobs.com","www.amazon.jobs","www.careers.philips.com","www.google.com","www.jaguarlandrovercareers.com","www.jobs.nhs.uk"]);
 
-const portalNames={
-  'Amazon':'Amazon UK Services Ltd','Amazon Operations':'Amazon UK Services Ltd','AWS':'Amazon Web Services UK Ltd',
-  'BT Group':'British Telecommunications plc','EY':'Ernst & Young LLP','PwC':'PricewaterhouseCoopers LLP',
-  'Deloitte':'Deloitte LLP','Barclays':'Barclays Bank plc','Citi':'Citigroup Global Markets Limited','Goldman Sachs':'Goldman Sachs International',
-  'Morgan Stanley':'Morgan Stanley & Co. International plc','Capgemini':'Capgemini UK plc',
-  'Capital One':'Capital One (Europe) plc','Standard Chartered':'Standard Chartered Bank',
-  'Microsoft':'Microsoft Limited','LSEG':'London Stock Exchange Group plc','BP':'BP International Limited',
-  'Wise':'Wise Payments Limited','Wipro':'Wipro Limited','Google DeepMind':'DeepMind Technologies Limited',
-  'NTT DATA':'NTT DATA UK Limited','Salesforce':'salesforce.com EMEA Limited','Workday Inc':'Workday (UK) Limited',
-  'Oracle Corp':'Oracle Corporation UK Limited','Jaguar Land Rover':'Jaguar Land Rover Limited',
-  'ASOS':'ASOS.com Limited','Primark':'Primark Stores Limited','Bosch Group':'Robert Bosch Limited',
-  'SGS':'SGS United Kingdom Limited','Nestlé':'Nestle UK Limited','Novartis':'Novartis Pharmaceuticals UK Limited',
-  'QinetiQ':'QinetiQ Limited','Philips':'Philips Electronics UK Limited','Atos':'Atos IT Services UK Limited',
-  'Leeds Teaching Hospitals':'The Leeds Teaching Hospitals NHS Trust','Public Health Wales':'Public Health Wales NHS Trust',
-  'BDO':'BDO LLP','Mastercard':'Mastercard UK Management Services Limited','Cognizant':'Cognizant Technology Solutions UK Limited'
-};
-function portalSponsor(employer,register){
-  if(!register)return null;
-  const name=employer.replace(/^NHS UK — /,'').replace(/ UK$/,'').trim();
-  const names=[employer, name,portalNames[name],name+' UK Limited',name+' Limited',name+' plc',name+' LLP'].filter(Boolean);
-  if(employer.startsWith('NHS UK — '))names.push(name.replace(/ \([^()]+\)$/,''),name+' NHS Trust','The '+name+' NHS Trust');
-  const legalNames=names.flatMap(n=>[n,n.replace(/ Limited$/i,' Ltd'),n.replace(/ Ltd$/i,' Limited'),n.replace(/&/g,'and'),n.replace(/ LLP$/,' L.L.P.')]);
-  return findSponsor({legalNames},register.sponsors);
-}
 function advertEvidence(text){
+  if(!text)return {evidence:'check',evidenceQuote:'',evidenceSource:'unconfirmed'};
   const nhs=text.match(/(?:applicants|applications)[^.!?]{0,150}(?:skilled worker|certificate of sponsorship)[^.!?]{0,110}(?:welcome|will be considered)/i);
   const evidence=sponsorshipEvidence(text);
-  if(nhs&&evidence!=='no')return {evidence:'considered',evidenceQuote:nhs[0]};
-  return {evidence,evidenceQuote:evidence==='silent'?'':findEvidenceQuote(text,evidence)};
+  if(nhs&&evidence!=='no')return {evidence:'considered',evidenceQuote:nhs[0],evidenceSource:'advert'};
+  return {evidence,evidenceQuote:evidence==='silent'?'':findEvidenceQuote(text,evidence),evidenceSource:'advert'};
 }
 // Only resolve adverts from a server-created search batch. No client-supplied fetch URLs.
 async function saveAdverts(jobs,rows){
@@ -1855,9 +1847,18 @@ function advertText(html){
   }
   return parts.join(' ');
 }
+function workdayEmployer(post){
+  return legalName(post?.legalEmployer?.name||post?.legalEmployerName);
+}
+
+function htmlAdvert(html,description=advertText(html)){
+  const employer=jobSchema(html).hiringOrganization;
+  return {description,legalEmployer:legalName(employer?.legalName||employer?.name)};
+}
+
 async function fetchAdvert(raw){
   const u=new URL(raw),host=u.hostname,path=u.pathname;
-  if(u.protocol!=='https:'||u.username||u.password||u.port||(!portalHosts.has(host)&&!/(?:^|\.)(?:myworkdayjobs\.com|myworkdaysite\.com|oraclecloud\.com|icims\.com|successfactors\.(?:com|eu)|eightfold\.ai|taleo\.net|avature\.net|dayforce(?:hcm)?\.com|csod\.com|phenom(?:people)?\.com)$/.test(host)))return '';
+  if(u.protocol!=='https:'||u.username||u.password||u.port||(!portalHosts.has(host)&&!/(?:^|\.)(?:myworkdayjobs\.com|myworkdaysite\.com|oraclecloud\.com|icims\.com|successfactors\.(?:com|eu)|eightfold\.ai|taleo\.net|avature\.net|dayforce(?:hcm)?\.com|csod\.com|phenom(?:people)?\.com)$/.test(host)))return null;
   const get=async url=>{
     const request=()=>fetch(url,{redirect:'error',signal:AbortSignal.timeout(5500),headers:{Accept:'application/json, text/html;q=0.9','Accept-Language':'en-GB,en;q=0.9'}});
     let r=await request();
@@ -1878,37 +1879,60 @@ async function fetchAdvert(raw){
       const data=await (await get('https://api.smartrecruiters.com/v1/companies/'+m[1]+'/postings/'+m[2])).json();
       const sections=data.jobAd?.sections;
       const text=clean(Object.values(sections||{}).map(s=>[s.title,s.text].filter(Boolean).join(' ')).join(' '));
-      if(text.length>180)return text;
+      if(text.length>180)return {description:text,legalEmployer:legalName(data.company?.legalName||data.company?.name)};
     }
     if(host==='wd3.myworkdaysite.com'&&(m=path.match(/\/recruiting\/([\w-]+)\/([\w.-]+)(\/job\/.+)$/))){
       const data=await (await get('https://'+m[1]+'.wd3.myworkdayjobs.com/wday/cxs/'+m[1]+'/'+m[2]+m[3])).json();
-      return clean(data.jobPostingInfo?.jobDescription||'');
+      return {description:clean(data.jobPostingInfo?.jobDescription||''),legalEmployer:workdayEmployer(data.jobPostingInfo)};
     }
     if(host.endsWith('.myworkdayjobs.com')&&(m=path.match(/^\/(?:[a-z]{2}-[A-Z]{2}\/)?([^/]+)(\/job\/.+)$/))){
       const endpoint=u.origin+'/wday/cxs/'+host.split('.')[0]+'/'+m[1]+m[2].replace(/\/apply\/?$/,'');
       const data=await (await get(endpoint)).json();
       const text=clean(data.jobPostingInfo?.jobDescription||'');
-      if(text.length>180)return text;
+      if(text.length>180)return {description:text,legalEmployer:workdayEmployer(data.jobPostingInfo)};
     }
     if(host.endsWith('.oraclecloud.com')&&(m=path.match(/\/job\/(\d+)/))){
       const data=await (await get(u.origin+'/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?onlyData=true&finder=ById;Id='+m[1])).json();
       const j=data.items?.[0];
       const text=clean([j?.ExternalDescriptionStr,j?.ExternalResponsibilitiesStr,j?.ExternalQualificationsStr].filter(Boolean).join(' '));
-      if(text.length>180)return text;
+      if(text.length>180)return {description:text,legalEmployer:legalName(j?.LegalEmployerName)};
     }
   }catch{}
   if(host==='beta.jobs.nhs.uk'||host==='www.jobs.nhs.uk'){
     const html=await (await get('https://www.jobs.nhs.uk'+path)).text();
     const body=clean(html).split(/Job summary/i)[1]?.split(/Employer details|Employer's website|For questions about the job/i)[0];
-    return body?.length>300?body:advertText(html);
+    return htmlAdvert(html,body?.length>300?body:undefined);
   }
   const html=await (await get(u.href)).text();
   if(host==='apply.deloitte.co.uk'){
     const body=clean(html).split(/Job description/i)[1]?.split(/Share this job|Back to jobs/i)[0];
-    if(body?.length>300)return body;
+    if(body?.length>300)return htmlAdvert(html,body);
   }
-  return advertText(html);
+  return htmlAdvert(html);
 }
+async function completeAdvert(cache,key,url,feed){
+  const cached=await cache.get(key).catch(()=>null);
+  if(cached?.description)return cached;
+  const original=await fetchAdvert(url).catch(error=>{
+    if(error.code==='ADVERT_GONE')throw error;
+    return null;
+  });
+  const description=(original?.description||feed||'').slice(0,36000);
+  if(!description)return null;
+  const advert={description,legalEmployer:original?.legalEmployer||null};
+  // Retry an unreachable employer sooner than a verified page.
+  await cache.set(key,advert,{ttl:original?.description?3600:120}).catch(()=>{});
+  return advert;
+}
+
+async function verifiedAdvert(advert){
+  const info={description:advert.description,...advertEvidence(advert.description)};
+  if(!advert.legalEmployer)return info;
+  const register=await liveRegister();
+  if(!register?.legalSponsors)return info;
+  return {...info,...licenceFor(advert,register.legalSponsors,true)};
+}
+
 async function readAdvert(key,res){
   try{
     const m=/^([a-f0-9-]{36})-(\d{1,4})$/.exec(key);
@@ -1916,42 +1940,34 @@ async function readAdvert(key,res){
     const cache=(await import('@vercel/functions')).getCache();
     const data=await cache.get('pk-list-'+m[1]+'-'+Math.floor(+m[2]/100));
     const [url,feed]=JSON.parse(gunzipSync(Buffer.from(data,'base64')).toString())[+m[2]%100];
-    const k='pk-body-'+require('node:crypto').createHash('sha256').update(url).digest('hex');
-    let description=await cache.get(k);
-    if(!description){
-      const page=feed.length>1800?'':await fetchAdvert(url).catch(e=>{console.warn('Advert fetch',new URL(url).host,e.message);return ''});
-      description=(page.length>feed.length?page:feed).slice(0,36000);
-      if(description.length<180)return res.status(200).json({unavailable:true});
-      await cache.set(k,description,{ttl:3600}).catch(()=>{});
-    }
-    res.setHeader('Cache-Control','private, max-age=900');
-    return res.status(200).json({description,...advertEvidence(description)});
-  }catch(e){console.warn('Advert detail',e.message);return res.status(404).json({error:'Advert unavailable'})}
+    const cacheKey='pk-verified-advert-'+require('node:crypto').createHash('sha256').update(url).digest('hex');
+    const advert=await completeAdvert(cache,cacheKey,url,feed);
+    if(!advert)return res.status(200).json({unavailable:true});
+    res.setHeader('Cache-Control','private, max-age=120');
+    return res.status(200).json(await verifiedAdvert(advert));
+  }catch(error){
+    if(error.code==='ADVERT_GONE')return res.status(410).json({closed:true});
+    console.warn('Advert detail',error.message);
+    return res.status(404).json({error:'Advert unavailable'});
+  }
 }
+
 async function readSavedAdvert(key,res){
   if(!/^[a-f0-9]{64}$/.test(key))return res.status(404).json({error:'Advert unavailable'});
   const { getCache, waitUntil }=await import('@vercel/functions');
-  const cache=getCache();
   const archive=await jobArchive.readArchive().catch(()=>({jobs:[]}));
   const job=archive.jobs.find(row=>row.archiveKey===key);
   if(!job||!jobArchive.isOpen(job))return res.status(404).json({error:'Advert unavailable'});
-  const cacheKey='uk-archive-advert-'+key;
-  let description=await cache.get(cacheKey).catch(()=>null);
-  if(!description){
-    try {
-      description=job.feedText?.length>1800?job.feedText:await fetchAdvert(job.applyUrl);
-    } catch(error) {
-      if(error.code==='ADVERT_GONE'){
-        waitUntil(jobArchive.updateArchive([],key).catch(()=>{}));
-        return res.status(410).json({closed:true});
-      }
-    }
-    if(!description)description=job.feedText;
-    if(!description)return res.status(200).json({unavailable:true});
-    waitUntil(cache.set(cacheKey,description,{ttl:3600}).catch(()=>{}));
+  try{
+    const advert=await completeAdvert(getCache(),'uk-verified-archive-advert-'+key,job.applyUrl,job.feedText);
+    if(!advert)return res.status(200).json({unavailable:true});
+    res.setHeader('Cache-Control','private, max-age=120');
+    return res.status(200).json(await verifiedAdvert(advert));
+  }catch(error){
+    if(error.code!=='ADVERT_GONE')throw error;
+    waitUntil(jobArchive.updateArchive([],key).catch(()=>{}));
+    return res.status(410).json({closed:true});
   }
-  res.setHeader('Cache-Control','private, max-age=900');
-  return res.status(200).json({description,...advertEvidence(description)});
 }
 let registerPromise,registerUntil=0;
 function liveRegister(){
@@ -1989,10 +2005,9 @@ async function queryPortalKit(query,location,part){
     const closing=deadlineFor(row,description);
     if(!title||!employer||(closing&&closing<=now))continue;
     seen.add(url.href);
-    const sponsor=portalSponsor(employer,register);
     const feed=typeof row.fullText==='string'?clean(clean(row.fullText)).slice(0,36000):'';
     adverts.push([url.href,feed]);
-    const info=advertEvidence(feed||description);
+    const info=advertEvidence(feed);
     const publishedAt=parseDeadline(row.postedDateIso)?.slice(0,10)||null;
     const platform=({eightfold:'Eightfold',phenom:'Phenom',taleo:'Oracle Taleo',dayforce:'Dayforce',cornerstone:'Cornerstone',avature:'Avature'})[row.platformName]|| (url.hostname==='jobs.smartrecruiters.com'?'SmartRecruiters':boards[row.ats]||'Employer careers');
     const locationText=clean(row.location||'Location not supplied');
@@ -2002,9 +2017,10 @@ async function queryPortalKit(query,location,part){
       ...(part!==undefined?{expanded:true}:{}),reqId:row.reqId,
       ...details(title,description,locationText,row.salary||''),level:level(title,description),
       employmentType:employmentType('',title,description),salary:clean(row.salary||'See original advert'),
-      ...info,registerChecked:!!register,
-      licence:sponsor?'matched':'unknown',sponsorEntity:sponsor?.name||null,
-      sponsorRating:sponsor?.ratings.join('; ')||'',sponsorRoute:sponsor?.routes.join('; ')||''
+      ...info,
+      ...licenceFor({employer,applyUrl:url.href,location:locationText,
+        legalEmployer:legalName(row.legalEmployerName||row.legalEmployer?.name||row.hiringOrganization?.legalName||row.hiringOrganization?.name)},
+        register?.legalSponsors||new Map(),Boolean(register?.legalSponsors))
     });
   }
   await saveAdverts(jobs,adverts);
@@ -2076,7 +2092,7 @@ module.exports=async function handler(req,res){
     }
     if(req.query?.warm==='1'&&data?.snapshot==='fallback')res.setHeader('X-UK-Refresh','fallback');
     res.setHeader('Cache-Control',req.query?.warm==='1'?'no-store':'s-maxage=45, stale-while-revalidate=120');
-    const payload={...data,jobs:jobs.map(withViewToken),savedJobCount:saved.jobs.length};
+    const payload={...data,jobs:normaliseBrowseJobs(jobs,data).map(withViewToken),savedJobCount:saved.jobs.length};
     res.setHeader('Vary','Accept-Encoding');
     if(/\bgzip\b/i.test(req.headers?.['accept-encoding']||'')){
       const body=gzipSync(JSON.stringify(payload),{level:4});
@@ -2091,4 +2107,31 @@ module.exports=async function handler(req,res){
   }
 };
 
+// Use the exact legal name of a single-entity configured employer board for
+// old cached adverts. Do not use the display name to infer a group subsidiary.
+function normaliseBrowseJobs(jobs,snapshot){
+  const sameBoard=(job,source)=>{
+    if(!source.careerUrl||!URL.canParse(job.applyUrl))return false;
+    const advert=new URL(job.applyUrl), board=new URL(source.careerUrl);
+    return advert.origin===board.origin&&
+      (advert.pathname===board.pathname.replace(/\/$/,'')||advert.pathname.startsWith(board.pathname.replace(/\/$/,'')+'/'));
+  };
+  const configured=SOURCES.filter(source=>!source.agency&&!source.group&&source.legalNames?.length);
+  const byEmployer=new Map();
+  for(const source of configured){
+    const list=byEmployer.get(source.employer)||[];
+    list.push(source);
+    byEmployer.set(source.employer,list);
+  }
+  const identified=jobs.map(job=>{
+    if(job.legalEmployer||!job.sponsorEntity)return job;
+    const source=(byEmployer.get(job.employer)||[]).find(candidate=>sameBoard(job,candidate));
+    if(!source)return job;
+    return {...job,legalEmployer:job.sponsorEntity};
+  });
+  return applySnapshotLicences(identified,snapshot);
+}
+
 module.exports.readHomeSnapshot=readHomeSnapshot;
+module.exports.normaliseBrowseJobs=normaliseBrowseJobs;
+module.exports.advertEvidence=advertEvidence;

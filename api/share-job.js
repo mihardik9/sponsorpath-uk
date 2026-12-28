@@ -1,4 +1,4 @@
-const { readHomeSnapshot }=require('./jobs.js');
+const { readHomeSnapshot, normaliseBrowseJobs, advertEvidence }=require('./jobs.js');
 const { archiveKey,isOpen,readArchive }=require('../lib/job-archive.cjs');
 const { parseViewToken,viewIdentity }=require('../lib/view-token.cjs');
 const { ROOT,render }=require('../lib/share-page.cjs');
@@ -18,8 +18,13 @@ async function catalog(id,fresh=false){
   const [home,saved]=await Promise.allSettled([readHomeSnapshot(getCache()),readArchive(fresh)]);
   const archived=saved.value?.jobs?.find(j=>viewIdentity(j)===id);
   const local=home.value?.jobs?.find(j=>viewIdentity(j)===id);
+  let job=local?{...local,archiveKey:archived?.archiveKey||archiveKey(local)}:archived;
+  if(job){
+    [job]=normaliseBrowseJobs([job],home.value);
+    if(archived?.feedText&&!local)Object.assign(job,advertEvidence(archived.feedText));
+  }
   return {
-    job:local?{...local,archiveKey:archived?.archiveKey||archiveKey(local),feedText:archived?.feedText}:archived,
+    job,
     closed:saved.value?.closed,
     unavailable:!home.value&&!saved.value
   };

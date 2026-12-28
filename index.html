@@ -327,7 +327,9 @@ function postingWindow(now=Date.now()){
     // Only known employer domains. Never send search terms or job URLs to an icon provider.
 function companyIcon(name){
   const initials=escapeHtml(name.slice(0,2).toUpperCase());
-  const key=name.trim().toLowerCase();
+  const key=employerLogoKey(name,value=>employerLogoCells.has(value)||iconDomains.has(value));
+  const packaged=employerLogoImages.get(key);
+  if(packaged)return initials+'<img decoding="async" alt="" src="'+packaged+'">';
   const sheet=typeof employerLogoCells==='undefined'?undefined:employerLogoCells.get(key);
   if(sheet!==undefined){
     const left=-(sheet%employerLogoColumns)*100;
@@ -350,10 +352,12 @@ function formatDetail(copy,job,label,desc,actions){
   if(!panel){
     panel=document.createElement('section');
     panel.className='live-sponsor';
-    panel.innerHTML='<h3>Visa sponsorship</h3><p><strong>Employer licence</strong> '+escapeHtml(statusText[job.licence]||'Unverified')+
-      (job.licence==='matched'?' · Does not guarantee sponsorship':'')+'</p><p><strong>This vacancy</strong> '+escapeHtml(labels[job.evidence]||'Check advert')+'</p>';
-    const quote=copy.querySelector('.evidence-quote');
-    if(quote)panel.append(quote);
+    panel.innerHTML='<h3>Visa sponsorship</h3><p><strong>Employer licence</strong> '+escapeHtml(licenceWording(job))+
+      (job.licence==='matched'?' · Does not guarantee sponsorship':'')+'</p><p><strong>This vacancy</strong> <span data-panel-evidence>'+escapeHtml(evidenceLabel(job))+'</span></p>';
+    const quote=copy.querySelector('.evidence-quote')||document.createElement('p');
+    quote.className='evidence-quote';
+    quote.hidden=!job.evidenceQuote;
+    panel.append(quote);
     label.before(panel);
   }
   panel.before(actions);
@@ -421,16 +425,16 @@ function formatDetail(copy,job,label,desc,actions){
         copy.querySelector('.evidence-quote')?.remove();
         const heading=document.createElement('h3'),register=document.createElement('p'),role=document.createElement('p'),quote=document.createElement('p');
         heading.textContent='Visa sponsorship';
-        register.textContent=job.sponsorEntity?'Skilled Worker register match · '+job.sponsorEntity+(job.sponsorRating?' · '+job.sponsorRating:'')+'. Confirm the hiring entity. A licence does not guarantee sponsorship for this vacancy.':job.registerChecked?'No confirmed register match under the names checked. The employer may use another legal name.':'Employer licence unverified.';
+        register.textContent=licenceWording(job);
         quote.className='evidence-quote';
         section.append(heading,register,role,quote);
         const showEvidence=(info,complete)=>{
-          role.textContent=info.evidence==='silent'?(complete?'The available advert text does not specify sponsorship.':'Role sponsorship unconfirmed. Check the original advert.'):(labels[info.evidence]||'Check advert');
+          role.textContent=info.evidenceSource==='unconfirmed'?'Sponsorship wording unverified. Check the original advert.':info.evidence==='silent'?(complete||info.evidenceSource==='advert'?'The available advert text does not specify sponsorship.':'Role sponsorship unconfirmed. Check the original advert.'):(labels[info.evidence]||'Check advert');
           quote.hidden=!info.evidenceQuote;
           quote.textContent=info.evidenceQuote?'“'+info.evidenceQuote+'”':'';
           for(const root of [card,copy]){
             const badge=root.querySelector('[data-evidence]');
-            if(badge){badge.textContent=labels[info.evidence]||'Check advert';badge.className='badge '+(info.evidence==='stated'?'stated':'silent')}
+            if(badge){badge.textContent=evidenceLabel(info);badge.className='badge '+(info.evidence==='stated'?'stated':'silent')}
           }
         };
         showEvidence(job,false);
@@ -453,9 +457,16 @@ function formatDetail(copy,job,label,desc,actions){
             }
             if(!data?.description){fallback();showEvidence(job,false);return}
             for(const target of [job,state.jobs.find(j=>j.applyUrl===job.applyUrl),liveRows.find(j=>j.applyUrl===job.applyUrl),expansion.find(j=>j.applyUrl===job.applyUrl)]){
-              if(target)Object.assign(target,{description:data.description,evidence:data.evidence,evidenceQuote:data.evidenceQuote});
+              if(target)applyAdvert(target,data);
             }
             showEvidence(data,true);
+            register.textContent=licenceWording(job);
+            for(const root of [card,copy]){
+              const badge=root.querySelector('[data-licence]');
+              if(badge){badge.className='badge licence-'+job.licence;badge.textContent=licenceLabel(job);}
+              const row=root.querySelector('[data-register]');
+              if(row){row.hidden=!job.sponsorEntity;row.textContent=job.sponsorEntity?'Register entry · '+job.sponsorEntity:'';}
+            }
             label.textContent='Job description';
             desc.textContent=preview(data.description).replace(/\s*[•▪]\s*/g,'\n• ').replace(/([.!?]) (?=[A-Z])/g,'$1\n');
           });
@@ -467,6 +478,13 @@ function formatDetail(copy,job,label,desc,actions){
             if(!desc.isConnected)return;
             const text=preview(data?.description);
             if(!text){label.textContent='Job summary';return}
+            applyAdvert(job,data);
+            const badge=copy.querySelector('[data-evidence]');
+            if(badge)badge.textContent=labels[job.evidence]||'Check advert';
+            const wording=copy.querySelector('[data-panel-evidence]');
+            if(wording)wording.textContent=labels[job.evidence]||'Check advert';
+            const quote=copy.querySelector('.live-sponsor .evidence-quote');
+            if(quote){quote.hidden=!job.evidenceQuote;quote.textContent=job.evidenceQuote?'Advert wording: “'+job.evidenceQuote+'”':'';}
             label.textContent='Job description';
             desc.textContent=text.replace(/\s+(?:•|▪|– |- )\s*/g,'\n• ').replace(/([.!?]) (?=[A-Z])/g,(m,end,offset)=>offset>0?end+'\n':m);
           }).catch(()=>{label.textContent='Job summary'});
@@ -581,6 +599,27 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     if(params.get('days')==='all'||params.has('nhs'))$('age').value='';
     const labels={stated:'Sponsorship stated',considered:'Sponsorship considered',silent:'Sponsorship unspecified',no:'No sponsorship offered',check:'Check restrictions'};
     const statusText={matched:'Skilled Worker match',missing:'No register match',unknown:'Licence unverified'};
+    function evidenceLabel(job){return job.evidenceSource==='unconfirmed'?'Sponsorship wording unverified':labels[job.evidence]||'Check advert';}
+    function licenceLabel(job){return job.legalEmployer?(statusText[job.licence]||statusText.unknown):'Hiring entity unconfirmed';}
+    function licenceWording(job){
+      if(!job.legalEmployer)return 'Hiring entity unconfirmed.';
+      if(job.sponsorEntity)return 'Skilled Worker register match · '+job.sponsorEntity+(job.sponsorRating?' · '+job.sponsorRating:'');
+      return licenceLabel(job)+' · '+job.legalEmployer;
+    }
+    function applyAdvert(job,data){
+      const fields=['description','evidence','evidenceQuote','evidenceSource','legalEmployer','registerChecked','licence','sponsorEntity','sponsorRating','sponsorRoute'];
+      for(const field of fields)if(Object.prototype.hasOwnProperty.call(data,field))job[field]=data[field];
+    }
+    function mergeVerification(previous,next){
+      const copy={};
+      if(next.evidenceSource==='advert'&&(previous.evidenceSource!=='advert'||next.evidenceQuote&&!previous.evidenceQuote)){
+        for(const field of ['evidence','evidenceQuote','evidenceSource'])copy[field]=next[field];
+      }
+      if(!previous.legalEmployer&&next.legalEmployer){
+        for(const field of ['legalEmployer','licence','registerChecked','sponsorEntity','sponsorRating','sponsorRoute'])copy[field]=next[field];
+      }
+      return copy;
+    }
     let saved=new Set();try{saved=new Set(JSON.parse(localStorage.getItem('saved-jobs')||'[]'))}catch{}
     list.addEventListener('click',event=>{
       const b=event.target.closest('[data-save]');if(!b)return;
@@ -779,10 +818,9 @@ function additive(base,extra){
   if(i===undefined||(k.id&&key(jobs[i]).id&&k.id!==key(jobs[i]).id)){remember(k,jobs.length);jobs.push(j);continue}
   duplicates++;const prev=jobs[i],out={...prev};
   if(j.live&&!j.stored){out.stored=false;out.live=true;}
-  for(const field of ['publishedAt','postedDateIso','closingDate','closing','annual','mode','minimum','salary','detailKey','advertKey','archiveKey','viewToken','firstDiscoveredAt','sponsorEntity','sponsorRating','sponsorRoute','evidenceQuote','reqId'])if((!out[field]||out[field]==='See original advert')&&j[field])out[field]=j[field];
+  for(const field of ['publishedAt','postedDateIso','closingDate','closing','annual','mode','minimum','salary','detailKey','advertKey','archiveKey','viewToken','firstDiscoveredAt','reqId'])if((!out[field]||out[field]==='See original advert')&&j[field])out[field]=j[field];
   for(const f of ['snippet','description'])if((j[f]?.length||0)>(out[f]?.length||0))out[f]=j[f];
-  if(!prev.sponsorEntity&&j.sponsorEntity)out.licence=j.licence;
-  if(prev.evidence==='silent'&&j.evidence)out.evidence=j.evidence;
+  Object.assign(out,mergeVerification(prev,j));
   jobs[i]=out;remember(k,i);
  }
  return {jobs,duplicates};
@@ -805,7 +843,7 @@ return {rankJob,additive,identity};})();
       for(const j of browseJobs)merged.set(jobKey(j),j);
       for(const j of liveRows){
         const key=jobKey(j),old=merged.get(key);
-        merged.set(key,old?{...old,live:true,stored:false,crawler:'PortalKit',advertKey:j.advertKey||old.advertKey,firstDiscoveredAt:old.firstDiscoveredAt||j.firstDiscoveredAt,registerChecked:j.registerChecked,...(!old.sponsorEntity&&j.sponsorEntity?{sponsorEntity:j.sponsorEntity,sponsorRating:j.sponsorRating,licence:j.licence}:{}),description:old.description||j.description,publishedAt:old.publishedAt||j.publishedAt,closing:old.closing||j.closing}:j);
+        merged.set(key,old?{...old,live:true,stored:false,crawler:'PortalKit',advertKey:j.advertKey||old.advertKey,firstDiscoveredAt:old.firstDiscoveredAt||j.firstDiscoveredAt,...mergeVerification(old,j),description:old.description||j.description,publishedAt:old.publishedAt||j.publishedAt,closing:old.closing||j.closing}:j);
       }
       const baseline=[...merged.values()];
       if(expansion.length){
@@ -925,14 +963,14 @@ return {rankJob,additive,identity};})();
       $('role-heading').textContent=$('query').value.trim()?$('query').value.trim()+' · ':''; $('result-count').textContent=jobs.length.toLocaleString('en-GB')+(jobs.length===1?' job':' jobs');
       $('show-jobs').textContent='Show '+$('result-count').textContent;
       if(!jobs.length){list.innerHTML=`<div class="empty"><h3>${state.jobs.length?'No roles match these filters':'No live listings verified right now'}</h3><p>${state.jobs.length?'Try a different keyword or reset the filters.':'The site does not add sample vacancies. Try refreshing later or check the original employer career pages below.'}</p></div>`;return;}
-      visibleJobs=jobs.slice((page-1)*size,endPage*size);list.innerHTML=visibleJobs.map(job=>{const m=job.cv;const date=job.publishedAt;return `<article class="job" data-url="${escapeHtml(job.applyUrl)}"><div class="job-heading"><span class="employer-mark" aria-hidden="true">${companyIcon(job.employer)}</span><div><h3><button type="button" class="job-select" aria-pressed="false" style="border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:0;cursor:pointer">${escapeHtml(job.title)}</button></h3><p class="company">${escapeHtml(job.employer)}<span class="origin"> · ${escapeHtml(job.platform)}${job.expanded?' · PortalKit discovery':''}</span></p></div></div><p class="list-info">${escapeHtml(job.location)}${job.mode?" · "+escapeHtml(job.mode):""}<span class="when">${job.publishedAt?escapeHtml(dateText(date)):job.closing?"Closes "+escapeHtml(dateText(job.closing)):"Date unknown"}</span></p><div class="badges">${job.firstDiscoveredAt&&Date.now()-Date.parse(job.firstDiscoveredAt)<24*3600000?'<span class="badge newly-found">Newly found</span>':''}<span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span data-evidence class="badge ${job.evidence==='stated'?'stated':'silent'}">${labels[job.evidence]||'Check advert'}</span><span class="badge licence-${job.licence}">${statusText[job.licence]}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span>${job.closing?'<span class="badge deadline">Apply by '+escapeHtml(dateText(job.closing.slice(0,10)+'T12:00:00'))+'</span>':''}</div>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}${job.sponsorEntity?`<p class="meta">Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}</p>`:""}<p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.lastVerified?"Last checked "+escapeHtml(new Date(job.lastVerified).toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"short",timeStyle:"short"}))+" UK":job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):job.live?"PortalKit · Check original advert":"Open in source feed"}</span>`}<button type="button" aria-label="Save job" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply on company site ↗</a></div></article>`;}).join('');if(!retained)selectJob(visibleJobs[0]);else{
+      visibleJobs=jobs.slice((page-1)*size,endPage*size);list.innerHTML=visibleJobs.map(job=>{const m=job.cv;const date=job.publishedAt;return `<article class="job" data-url="${escapeHtml(job.applyUrl)}"><div class="job-heading"><span class="employer-mark" aria-hidden="true">${companyIcon(job.employer)}</span><div><h3><button type="button" class="job-select" aria-pressed="false" style="border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:0;cursor:pointer">${escapeHtml(job.title)}</button></h3><p class="company">${escapeHtml(job.employer)}<span class="origin"> · ${escapeHtml(job.platform)}${job.expanded?' · PortalKit discovery':''}</span></p></div></div><p class="list-info">${escapeHtml(job.location)}${job.mode?" · "+escapeHtml(job.mode):""}<span class="when">${job.publishedAt?escapeHtml(dateText(date)):job.closing?"Closes "+escapeHtml(dateText(job.closing)):"Date unknown"}</span></p><div class="badges">${job.firstDiscoveredAt&&Date.now()-Date.parse(job.firstDiscoveredAt)<24*3600000?'<span class="badge newly-found">Newly found</span>':''}<span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span data-evidence class="badge ${job.evidence==='stated'?'stated':'silent'}">${escapeHtml(evidenceLabel(job))}</span><span data-licence class="badge licence-${job.licence}">${escapeHtml(licenceLabel(job))}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span>${job.closing?'<span class="badge deadline">Apply by '+escapeHtml(dateText(job.closing.slice(0,10)+'T12:00:00'))+'</span>':''}</div>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}<p data-register class="meta"${job.sponsorEntity?"":" hidden"}>${job.sponsorEntity?`Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}`:""}</p><p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.lastVerified?"Last checked "+escapeHtml(new Date(job.lastVerified).toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"short",timeStyle:"short"}))+" UK":job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):job.live?"PortalKit · Check original advert":"Open in source feed"}</span>`}<button type="button" aria-label="Save job" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply on company site ↗</a></div></article>`;}).join('');if(!retained)selectJob(visibleJobs[0]);else{
         for(const c of list.querySelectorAll('.job')){
           const active=c.dataset.url===selectedUrl;c.classList.toggle('selected',active);c.querySelector('.job-select').setAttribute('aria-pressed',String(active));
           if(c.dataset.url===anchor?.dataset.url)list.scrollTop+=c.getBoundingClientRect().top-oldY;
         }
       }
     }
-    async function loadJobs(){if(state.loading)return;state.loading=true;$('last-checked').textContent='Checking sponsor register…';if(!state.jobs.length)showJobLoading();try{const response=await fetch('/api/jobs',{headers:{accept:'application/json'},signal:AbortSignal.timeout(55000)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Live verification is unavailable');const recent=postingWindow();browseJobs=Array.isArray(data.jobs)?data.jobs.filter(j=>j.stored||recent(j)).map(j=>j.stored?j:({...j,licence:j.agency||j.groupBoard||data.registerAvailable===false?'unknown':j.sponsorEntity?'matched':'missing',evidence:j.evidence==='licensed-silent'?'silent':j.evidence})):[];sourceData=data;mergeResults();const checked=data.checkedAt?new Date(data.checkedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'just now';const mode=({shared:'Saved results',refreshed:'Fresh results',fallback:'Refresh failed · Previous results',partial:'Partial results',uncached:'Live check'})[data.snapshot]||'Feeds checked';
+    async function loadJobs(){if(state.loading)return;state.loading=true;$('last-checked').textContent='Checking sponsor register…';if(!state.jobs.length)showJobLoading();try{const response=await fetch('/api/jobs',{headers:{accept:'application/json'},signal:AbortSignal.timeout(55000)});const data=await response.json();if(!response.ok)throw new Error(data.error||'Live verification is unavailable');const recent=postingWindow();browseJobs=Array.isArray(data.jobs)?data.jobs.filter(j=>j.stored||recent(j)).map(j=>({...j,evidence:j.evidence==='licensed-silent'?'silent':j.evidence})):[];sourceData=data;mergeResults();const checked=data.checkedAt?new Date(data.checkedAt).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}):'just now';const mode=({shared:'Saved results',refreshed:'Fresh results',fallback:'Refresh failed · Previous results',partial:'Partial results',uncached:'Live check'})[data.snapshot]||'Feeds checked';
       $('last-checked').textContent=mode+' · '+checked+' · Register '+(data.registerAvailable===false?'unavailable':'checked');$('source-status').textContent=`${data.healthySourceCount??0} of ${data.sourceCount??0} sources responding`;if(data.issues?.length){$('status-dot').classList.add('warn');$('source-status').title=data.issues.map(x=>`${x.source}: ${x.message}`).join(' · ');}else{$('status-dot').classList.remove('warn');}state.loading=false;render(currentPage,true,endPage);}catch(error){state.loading=false;$('last-checked').textContent='Unable to verify sources';$('source-status').textContent='Live source check unavailable';$('status-dot').classList.add('warn');if(liveReady||pending){render();return}const reason=error.name==='TimeoutError'?'The live check took too long.':error.message;list.innerHTML=`<div class="error"><h3>No unverified jobs shown</h3><p>${escapeHtml(reason)} Try checking the employer sources again.</p><button class="secondary retry-jobs" type="button">Retry</button></div>`;$('result-count').textContent='Unable to load jobs';list.querySelector('.retry-jobs').onclick=()=>loadJobs();}finally{state.loading=false;}}
     $('search-form').addEventListener('submit',event=>{event.preventDefault();runSearch();$('query').blur();$('location').blur();});
     for(const id of fields)$(id).addEventListener('input',()=>{if(id==='query'||id==='location')resetSearch();render()});
