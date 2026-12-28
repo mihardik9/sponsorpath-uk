@@ -625,7 +625,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       const found=state.jobs.filter(j=>{
         const title=q.length?words(j.title):[];
         return (j.live||recentDate(j))&&
-          (j.live&&!j.stored ? matchRole(j,group) : (
+          ((j.live&&!j.stored || (j.stored&&q.length&&activeSearchKey&&j.matchedSearches?.includes(activeSearchKey))) ? matchRole(j,group) : (
             (q.length?((alias&&matchRole(j,alias))||q.every(w=>title.includes(w)||words(j.employer).includes(w))
               ||(j.stored&&q.every(w=>words(j.title+' '+j.description).includes(w)))):matchRole(j,group))
             && (/^(uk|united kingdom|gbr)$/i.test(loc)||words(loc).every(w=>words(j.location).includes(w))))) &&
@@ -769,6 +769,7 @@ function additive(base,extra){
 return {rankJob,additive,identity};})();
     let expansion=[], expansionTask=null, currentPage=1, endPage=1, extraCount=0, mergedDups=0;
     let browseJobs=[],liveRows=[],liveReady=false,pending=null,sourceData={},populated=false;
+    let activeSearchKey='';
     const liveStatus=$('live-status');
     function jobKey(j){
       try{
@@ -796,6 +797,7 @@ return {rankJob,additive,identity};})();
       populated=true;
     }
     function resetSearch(){
+      activeSearchKey='';
       expansionTask?.abort();expansionTask=null;expansion=[];stopExtra.hidden=true;
       pending?.abort();pending=null;
       if(liveReady){liveRows=[];liveReady=false;mergeResults()}
@@ -838,6 +840,15 @@ return {rankJob,additive,identity};})();
       if(!query){render();return}
       activeRole='all';
       const request=pending=new AbortController();
+      if(globalThis.crypto?.subtle){
+        const scope=!location||/^(uk|united kingdom|gbr)$/i.test(location)?'united kingdom':location.toLowerCase().replace(/\s+/g,' ');
+        const input=JSON.stringify([query.toLowerCase().replace(/\s+/g,' '),scope]);
+        crypto.subtle.digest('SHA-256',new TextEncoder().encode(input)).then(hash=>{
+          if(pending!==request)return;
+          activeSearchKey=Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+          render(currentPage,true,endPage);
+        }).catch(()=>{});
+      }
       liveStatus.textContent='Searching live on PortalKit… Showing available local matches meanwhile.';
       render();
       try{

@@ -2031,12 +2031,15 @@ async function liveSearch(req,res){
     const savedIndex=jobArchive.indexJobs(archive.jobs);
     const homeIndex=jobArchive.indexJobs(home?.jobs||[]);
     const stamp=new Date().toISOString();
+    const scope=/^(uk|united kingdom|gbr)$/i.test(location)?'united kingdom':location.toLowerCase().replace(/\s+/g,' ');
+    const searchKey=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify([query.toLowerCase().replace(/\s+/g,' '),scope])).digest('hex');
     const storedJobs=[];
     const jobs=data.jobs.map(job=>{
       const {feedText,...publicJob}=job;
       const keys=jobArchive.jobKeys(job);
       const saved=keys.map(key=>savedIndex.get(key)).find(Boolean);
-      if(!keys.some(key=>homeIndex.has(key))||saved)storedJobs.push(job);
+      if(!keys.some(key=>homeIndex.has(key))||saved)storedJobs.push({...job,matchedSearches:[searchKey]});
       const firstDiscoveredAt=saved?.firstDiscoveredAt||(!keys.some(key=>homeIndex.has(key))?stamp:null);
       return firstDiscoveredAt?{...publicJob,firstDiscoveredAt}:publicJob;
     });
