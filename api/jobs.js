@@ -2067,8 +2067,20 @@ module.exports=async function handler(req,res){
     }
     const recent=postingWindow();
     const jobs=combineSavedJobs((data?.jobs||[]).filter(j=>recent(j)&&jobArchive.isOpen(j)).map(j=>({...j})),saved);
+    if(req.query?.warm==='1'&&data?.snapshot==='shared'){
+      waitUntil(jobArchive.writeSnapshot(data).catch(error=>console.warn('Snapshot persistence failed',error.name)));
+    }
+    if(req.query?.warm==='1'&&data?.snapshot==='fallback')res.setHeader('X-UK-Refresh','fallback');
     res.setHeader('Cache-Control',req.query?.warm==='1'?'no-store':'s-maxage=45, stale-while-revalidate=120');
-    return res.status(200).json({...data,jobs,savedJobCount:saved.jobs.length});
+    const payload={...data,jobs,savedJobCount:saved.jobs.length};
+    res.setHeader('Vary','Accept-Encoding');
+    if(/\bgzip\b/i.test(req.headers?.['accept-encoding']||'')){
+      const body=gzipSync(JSON.stringify(payload),{level:4});
+      res.setHeader('Content-Type','application/json; charset=utf-8');
+      res.setHeader('Content-Encoding','gzip');
+      return res.status(200).end(body);
+    }
+    return res.status(200).json(payload);
   }catch{
     res.setHeader('Cache-Control','no-store');
     return res.status(503).json({error:'No recent vacancy snapshot available. Try again later.',jobs:[]});

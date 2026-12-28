@@ -757,6 +757,7 @@ function additive(base,extra){
   const k=key(j),i=(k.id?ids.get(k.id):names.get(k.fallback))??links.get(k.url);
   if(i===undefined||(k.id&&key(jobs[i]).id&&k.id!==key(jobs[i]).id)){remember(k,jobs.length);jobs.push(j);continue}
   duplicates++;const prev=jobs[i],out={...prev};
+  if(j.live&&!j.stored){out.stored=false;out.live=true;}
   for(const field of ['publishedAt','postedDateIso','closingDate','closing','annual','mode','minimum','salary','detailKey','advertKey','archiveKey','firstDiscoveredAt','sponsorEntity','sponsorRating','sponsorRoute','evidenceQuote','reqId'])if((!out[field]||out[field]==='See original advert')&&j[field])out[field]=j[field];
   for(const f of ['snippet','description'])if((j[f]?.length||0)>(out[f]?.length||0))out[f]=j[f];
   if(!prev.sponsorEntity&&j.sponsorEntity)out.licence=j.licence;
@@ -782,7 +783,7 @@ return {rankJob,additive,identity};})();
       for(const j of browseJobs)merged.set(jobKey(j),j);
       for(const j of liveRows){
         const key=jobKey(j),old=merged.get(key);
-        merged.set(key,old?{...old,live:true,crawler:'PortalKit',advertKey:j.advertKey||old.advertKey,firstDiscoveredAt:old.firstDiscoveredAt||j.firstDiscoveredAt,registerChecked:j.registerChecked,...(!old.sponsorEntity&&j.sponsorEntity?{sponsorEntity:j.sponsorEntity,sponsorRating:j.sponsorRating,licence:j.licence}:{}),description:old.description||j.description,publishedAt:old.publishedAt||j.publishedAt,closing:old.closing||j.closing}:j);
+        merged.set(key,old?{...old,live:true,stored:false,crawler:'PortalKit',advertKey:j.advertKey||old.advertKey,firstDiscoveredAt:old.firstDiscoveredAt||j.firstDiscoveredAt,registerChecked:j.registerChecked,...(!old.sponsorEntity&&j.sponsorEntity?{sponsorEntity:j.sponsorEntity,sponsorRating:j.sponsorRating,licence:j.licence}:{}),description:old.description||j.description,publishedAt:old.publishedAt||j.publishedAt,closing:old.closing||j.closing}:j);
       }
       const baseline=[...merged.values()];
       if(expansion.length){
