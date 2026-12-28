@@ -1,0 +1,36 @@
+:root{font:16px/1.48 system-ui,sans-serif;color:#152444;background:#edf3fb;--navy:#08295d;--blue:#124b9f;--line:#d6e0ed;--muted:#52647e;--green:#06673d}
+*{box-sizing:border-box}body{margin:0}[hidden]{display:none!important}
+.top{display:flex;justify-content:space-between;align-items:center;min-height:74px;padding:12px clamp(16px,5vw,76px);background:var(--navy);color:white;gap:12px}
+.brand{display:flex;gap:11px;align-items:center;color:white;text-decoration:none;font-size:18px;font-weight:750;line-height:1.15}
+.brand small{display:block;font-size:11px;font-weight:550;color:#d8e7fc;margin-top:4px}
+.uk{background:#b51e29;border-radius:6px;font-size:22px;line-height:38px;padding:0 8px}
+.account{display:flex;gap:12px;align-items:center;font-size:13px}.account button{background:transparent;color:white;border-color:#8ea5ca}
+main{max-width:1260px;margin:0 auto;padding:0 clamp(12px,4vw,46px) 50px}
+.panel,.table-wrap,.filters,.metric{background:white;border:1px solid var(--line);border-radius:12px}
+.sign-in{margin:clamp(36px,12vh,125px) auto 0;padding:clamp(21px,5vw,34px);max-width:475px;box-shadow:0 15px 35px #25457114}
+.access-label{font-size:13px;color:var(--green);font-weight:750}
+h1{margin:0;font-size:clamp(24px,4vw,33px);line-height:1.15}.sign-in h1{margin:6px 0 14px}.sign-in p,.note{color:var(--muted)}
+button,input,select{font:inherit}
+button{border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--navy);padding:8px 13px;font-weight:650;cursor:pointer}
+button:hover:not(:disabled){background:#e9f2ff}.primary{background:var(--blue);border-color:var(--blue);color:white}.primary:hover:not(:disabled){background:#0c397d}
+button:disabled{opacity:.55;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #2082e0;outline-offset:2px}
+.tabs{display:flex;gap:6px;overflow:auto;margin:17px 0 25px;scrollbar-width:thin;padding:3px}.tabs button{white-space:nowrap}
+.tabs [aria-current]{background:#dceaff;border-color:#a9c8f4;color:#0b4196}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px}
+.status{font-size:14px;color:var(--muted)}.status:empty{display:none}.status.error{color:#932437}
+.filters{display:flex;flex-wrap:wrap;gap:12px;padding:12px;margin:0 0 12px}.filters label{display:grid;gap:4px;font-size:13px;font-weight:650}
+.filters label:first-child{flex:1 1 220px}.filters button{align-self:end}
+input,select{padding:8px 10px;border:1px solid #bfcde1;border-radius:7px;background:white;color:#122447;width:100%}
+.table-wrap{overflow:auto}.table-wrap a{color:#164e9b}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:14px}
+th,td{padding:10px 14px;vertical-align:top;border-bottom:1px solid #e6edf6}th{font-size:12px;color:#405774;background:#f7faff;white-space:nowrap}
+tbody tr:last-child td{border-bottom:0}.title{padding:0;border:0;color:#114787;text-align:left;text-decoration:underline;background:none}
+td small{display:block;color:var(--muted);margin-top:2px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.metric{padding:13px 15px}.metric span{display:block;font-size:13px;color:var(--muted)}.metric strong{font-size:24px}
+.pagination{display:flex;align-items:center;gap:12px;justify-content:end;margin:12px 0;font-size:14px}.badge{display:inline-block;background:#e9eef6;color:#364b65;padding:1px 8px;border-radius:12px;font-size:12px;white-space:nowrap}
+.badge.active{background:#e1f5ea;color:#075538}.badge.closed{background:#ffebee;color:#8f2530}
+dialog{width:min(620px,calc(100vw - 25px));max-height:85dvh;border:1px solid #c4d6eb;border-radius:13px;padding:19px;color:#152444}
+dialog::backdrop{background:#0a234e90}dialog header{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}dialog h2{font-size:22px;margin:0}.job-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 13px}dt{font-weight:700;color:#405774}dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:620px){.account span{display:none}.metrics{grid-template-columns:1fr 1fr}td,th{padding:9px 10px}td:first-child{min-width:155px}.section-head{align-items:start}}

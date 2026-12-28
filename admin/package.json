@@ -1,0 +1,9 @@
+{
+  "name": "uk-sponsored-jobs-admin",
+  "private": true,
+  "dependencies": {
+    "@simplewebauthn/server": "14.2.1",
+    "@vercel/blob": "3.0.1",
+    "jose": "6.3.1"
+  }
+}

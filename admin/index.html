@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>UK Sponsored Jobs Admin</title>
+  <link rel="stylesheet" href="/admin.css">
+  <script defer src="/assets/webauthn.js"></script>
+  <script defer src="/admin.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" aria-label="UK Sponsored Jobs admin">
+      <span class="uk">UK</span><span>Sponsored Jobs<small>Administration</small></span>
+    </a>
+    <div class="account" id="account" hidden><span id="account-name"></span><button id="sign-out" type="button">Sign out</button></div>
+  </header>
+  <main>
+    <section class="sign-in panel" id="sign-in">
+      <span class="access-label">Restricted access</span>
+      <h1>Sign in to admin</h1>
+      <p id="auth-note">Use your passkey to manage jobs, sources, and view totals.</p>
+      <button type="button" class="primary" id="sign-in-button" disabled>Sign in with passkey</button>
+      <p id="auth-status" role="status" class="status"></p>
+    </section>
+    <div class="dashboard" id="dashboard" hidden>
+      <nav class="tabs" aria-label="Admin sections">
+        <button type="button" data-view="jobs" aria-current="page">Jobs</button>
+        <button type="button" data-view="sources">Sources &amp; refreshes</button>
+        <button type="button" data-view="views">Job views</button>
+        <button type="button" data-view="history">Change history</button>
+      </nav>
+      <section id="current-view" aria-live="polite">
+        <div class="section-head"><h1 id="heading">Jobs</h1><span id="action"></span></div>
+        <p id="section-status" role="status" class="status"></p>
+        <div id="content"></div>
+      </section>
+    </div>
+  </main>
+  <dialog id="role-dialog" aria-labelledby="role-title">
+    <header><h2 id="role-title"></h2><button type="button" id="close-role" aria-label="Close job details">×</button></header>
+    <div id="role-data"></div>
+    <p id="role-status" role="status" class="status"></p>
+  </dialog>
+</body>
+</html>

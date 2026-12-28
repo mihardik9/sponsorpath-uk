@@ -966,7 +966,8 @@ async function readDescription(key,res){
   return res.status(404).json({error:'Description unavailable'});
 }
 const jobArchive = require('../lib/job-archive.cjs');
-const { withViewToken } = require('../lib/view-token.cjs');
+const { withViewToken, viewIdentity } = require('../lib/view-token.cjs');
+const { publicOverrides } = require('../lib/admin-moderation.cjs');
 const REFRESH_INTERVAL = jobArchive.RECENT_MS;
 let nextRefreshAttempt = 0;
 const due = checkedAt => Math.floor(Date.parse(checkedAt)/REFRESH_INTERVAL) !== Math.floor(Date.now()/REFRESH_INTERVAL);
@@ -2025,9 +2026,9 @@ async function liveSearch(req,res){
     const data=await liveSearches.get(key);
     const {getCache,waitUntil}=await import('@vercel/functions');
     const cache=getCache();
-    const [archive,home]=await Promise.all([
+    const [archive,home,overrides]=await Promise.all([
       jobArchive.readArchive().catch(()=>({jobs:[]})),
-      readHomeSnapshot(cache)
+      readHomeSnapshot(cache),publicOverrides()
     ]);
     const savedIndex=jobArchive.indexJobs(archive.jobs);
     const homeIndex=jobArchive.indexJobs(home?.jobs||[]);
@@ -2036,7 +2037,7 @@ async function liveSearch(req,res){
     const searchKey=require('node:crypto').createHash('sha256')
       .update(JSON.stringify([query.toLowerCase().replace(/\s+/g,' '),scope])).digest('hex');
     const storedJobs=[];
-    const jobs=data.jobs.map(job=>{
+    const jobs=data.jobs.filter(job=>!overrides[viewIdentity(job)]).map(job=>{
       const {feedText,...publicJob}=job;
       const keys=jobArchive.jobKeys(job);
       const saved=keys.map(key=>savedIndex.get(key)).find(Boolean);
@@ -2060,9 +2061,9 @@ module.exports=async function handler(req,res){
     if(req.query?.savedAdvert!==undefined)return readSavedAdvert(String(req.query.savedAdvert),res);
     const {getCache,waitUntil}=await import('@vercel/functions');
     const cache=getCache();
-    const [previous,saved]=await Promise.all([
+    const [previous,saved,overrides]=await Promise.all([
       readHomeSnapshot(cache),
-      jobArchive.readArchive().catch(error=>{console.warn('Archive read failed',error.name);return {jobs:[]}})
+      jobArchive.readArchive().catch(error=>{console.warn('Archive read failed',error.name);return {jobs:[]}}),publicOverrides()
     ]);
     let data=previous?{...previous,snapshot:'shared'}:null;
     if(!previous||due(previous.checkedAt)){
@@ -2076,7 +2077,7 @@ module.exports=async function handler(req,res){
     }
     if(req.query?.warm==='1'&&data?.snapshot==='fallback')res.setHeader('X-UK-Refresh','fallback');
     res.setHeader('Cache-Control',req.query?.warm==='1'?'no-store':'s-maxage=45, stale-while-revalidate=120');
-    const payload={...data,jobs:jobs.map(withViewToken),savedJobCount:saved.jobs.length};
+    const payload={...data,jobs:jobs.filter(job=>!overrides[viewIdentity(job)]).map(withViewToken),savedJobCount:saved.jobs.length};
     res.setHeader('Vary','Accept-Encoding');
     if(/\bgzip\b/i.test(req.headers?.['accept-encoding']||'')){
       const body=gzipSync(JSON.stringify(payload),{level:4});
@@ -2090,3 +2091,8 @@ module.exports=async function handler(req,res){
     return res.status(503).json({error:'No recent vacancy snapshot available. Try again later.',jobs:[]});
   }
 };
+
+// Internal entry points used by the authenticated admin service.
+module.exports.readHomeSnapshot=readHomeSnapshot;
+module.exports.refreshJobs=refreshJobs;
+module.exports.combineSavedJobs=combineSavedJobs;
