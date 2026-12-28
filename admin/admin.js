@@ -123,7 +123,7 @@ function statusLabel(value){
 function jobTable(data){
   const jobs=data.jobs.map(job=>{
     const title=node('div');
-    title.append(button(job.title,()=>showJob(job),'title'),node('small',job.employer+' · '+(job.location||'Location unknown')));
+    title.append(button(job.title,()=>showJob(job,data.readOnly),'title'),node('small',job.employer+' · '+(job.location||'Location unknown')));
     return [title,job.platform||'Unknown',statusLabel(job.status),dateText(job.closing)];
   });
   const form=node('form',null,'filters');
@@ -144,11 +144,11 @@ function jobTable(data){
   prev.disabled=data.page<=1;next.disabled=data.page>=data.pages;
   nav.append(prev,node('span',data.page+' / '+data.pages),next);
   $('content').replaceChildren(form,jobs.length?table(['Vacancy','Source','Status','Closes'],jobs):node('p','No vacancies match this view.','note'),nav);
-  say('section-status',count(data.total)+' vacancies');
+  say('section-status',count(data.total)+' vacancies'+(data.readOnly?' · Read-only connection':''));
 }
 
 const evidenceLabels={stated:'Sponsorship stated',considered:'Sponsorship considered',silent:'Sponsorship unspecified',no:'No sponsorship offered',check:'Check restrictions'};
-function showJob(job){
+function showJob(job,readOnly){
   $('role-title').textContent=job.title;
   const content=$('role-data');content.replaceChildren();
   const list=node('dl');
@@ -162,6 +162,17 @@ function showJob(job){
   if(job.applyUrl){
     const a=node('a','Open original advert ↗');
     a.href=job.applyUrl;a.target='_blank';a.rel='noopener noreferrer';content.append(a);
+  }
+  if(job.viewToken){
+    const countLine=node('p','Checking consenting browser views…','note');
+    content.append(countLine);
+    admin('job-view',{token:job.viewToken}).then(data=>{
+      countLine.textContent=Number.isSafeInteger(data.views)?count(data.views)+' consenting browser views':'View count unavailable.';
+    }).catch(()=>{countLine.textContent='View count unavailable.'});
+  }
+  if(readOnly){
+    content.append(node('p','Live editing requires the data bridge.','note'));
+    say('role-status','');$('role-dialog').showModal();return;
   }
   const reason=node('input');
   reason.maxLength=240;reason.placeholder='Optional reason for this change';reason.setAttribute('aria-label','Reason for change');
@@ -193,6 +204,7 @@ function sources(data){
   $('content').replaceChildren(metrics,
     node('p','Last collected '+dateText(data.checkedAt)+'. '+count(data.healthySourceCount)+' of '+count(data.sourceCount)+' primary sources responded.','note'),
     feeds.length?table(['Employer / feed','Platform','Vacancies','Latest check'],feeds):node('p','No feed diagnostics available yet.','note'));
+  if(data.readOnly){say('section-status','Showing the latest public feed. Manual refresh requires the data bridge.');return}
   const refresh=button('Refresh employer feeds',async()=>{
     refresh.disabled=true;
     try{const result=await json('/api/admin',{action:'refresh'});say('section-status',result.message)}
@@ -212,12 +224,12 @@ async function renderView(view,cursor=''){
     if(view==='sources')sources(data);
     if(view==='history'){
       const changes=data.events.map(e=>[dateText(e.at),e.job.title,e.actor,pretty(e.from)+' → '+pretty(e.to),e.reason||'']);
-      $('content').replaceChildren(changes.length?table(['Time','Vacancy','Admin','Change','Reason'],changes):node('p','No moderation changes yet.','note'));
+      $('content').replaceChildren(data.readOnly?node('p','Change history is available when the live editing bridge is enabled.','note'):changes.length?table(['Time','Vacancy','Admin','Change','Reason'],changes):node('p','No moderation changes yet.','note'));
     }
     if(view==='views'){
       const rows=data.rows.map(({job,views:total})=>[job.title,job.employer||'—',count(total)]);
       $('content').replaceChildren(node('p','Views count consenting browsers that open a vacancy. Reopens in the same browser are grouped.','note'),
-        rows.length?table(['Vacancy','Employer','Views'],rows):node('p','No consented views recorded yet.','note'));
+        rows.length?table(['Vacancy','Employer','Views'],rows):node('p',data.readOnly?'Open a vacancy under Jobs to see its current view count. The combined view report requires the data bridge.':'No consented views recorded yet.','note'));
       if(data.unavailable)say('section-status',count(data.unavailable)+' view totals were unavailable.',true);
       if(data.cursor)$('content').append(button('Next view totals',()=>renderView('views',data.cursor)));
       if(cursor)$('content').append(button('Back to first page',()=>renderView('views')));
