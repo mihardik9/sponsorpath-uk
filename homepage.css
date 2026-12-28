@@ -218,3 +218,9 @@ main .shell.results{padding:7px 6px 0}
 @media(prefers-reduced-motion:reduce){
   .loading-symbol::before,.loading-card i,.loading-card b,#workspace:has(.jobs-loading) #job-detail::before{animation:none}
 }
+
+#job-list .badge.newly-found,.job-detail .badge.newly-found{
+  display:inline-flex;
+  background:#e3efff;
+  color:#093276;
+}

@@ -965,42 +965,82 @@ async function readDescription(key,res){
   }
   return res.status(404).json({error:'Description unavailable'});
 }
-async function refresh(){
-  let previous, cache;
+const jobArchive = require('../lib/job-archive.cjs');
+const REFRESH_INTERVAL = jobArchive.RECENT_MS;
+let nextRefreshAttempt = 0;
+const due = checkedAt => Math.floor(Date.parse(checkedAt)/REFRESH_INTERVAL) !== Math.floor(Date.now()/REFRESH_INTERVAL);
+
+async function readHomeSnapshot(cache){
   try {
-    const {getCache}=await import('@vercel/functions');
-    cache=getCache();
     const packed=await cache.get(cacheKey)||await cache.get('sponsorpath-uk50-v4');
     if(packed){
       const candidate=JSON.parse(gunzipSync(Buffer.from(packed,'base64')).toString());
-      const checked=Date.parse(candidate.checkedAt);
-      if(candidate.jobs?.length && checked<=Date.now() && Date.now()-checked<6*3600000){
-        previous=candidate;
-        if(candidate.collectorVersion===collectorVersion&&Math.floor(checked/windowMs)===Math.floor(Date.now()/windowMs))return {...previous,snapshot:'shared'};
-      }
+      if(candidate.jobs?.length&&Number.isFinite(Date.parse(candidate.checkedAt)))return candidate;
     }
-  }catch{console.warn('Snapshot read unavailable')}
-  try{
-    const result=await collect(previous);
-    await splitDescriptions(result,cache);
-    if(result.jobs.length<100||result.healthySourceCount<result.sourceCount*0.75){
-      if(previous)throw Error('Partial feed response');
-      return {...result,snapshot:'partial'};
-    }
-    if(cache && result.registerAvailable){
-      try{
-        const packed=gzipSync(JSON.stringify(result)).toString('base64');
-        if(packed.length<1950000){
-          await cache.set(cacheKey,packed,{ttl:21600});
-          return {...result,snapshot:'refreshed'};
-        }
-      }catch{console.warn('Snapshot write unavailable')}
-    }
-    return {...result,snapshot:'uncached'};
-  }catch(error){
-    if(!previous)throw error;
-    return {...previous,snapshot:'fallback',issues:[...previous.issues,{source:'Collection',message:'Last known results shown after a failed refresh'}]};
+  }catch(error){console.warn('Local snapshot cache read failed',error.name)}
+  return jobArchive.readSnapshot().catch(error=>{console.warn('Persistent snapshot unavailable',error.name);return null});
+}
+
+function keepJobsFromFailedSources(result,previous){
+  if(!previous?.jobs)return;
+  const failed=new Set(result.issues.map(issue=>normaliseName(issue.source)));
+  const index=jobArchive.indexJobs(result.jobs);
+  const recent=postingWindow();
+  for(const job of previous.jobs){
+    if(!failed.has(normaliseName(job.employer))||!recent(job))continue;
+    const keys=jobArchive.jobKeys(job);
+    if(keys.some(key=>index.has(key)))continue;
+    const retained={...job};
+    if(retained.detailKey&&Date.now()-Date.parse(previous.checkedAt)>25200000)delete retained.detailKey;
+    result.jobs.push(retained);
+    keys.forEach(key=>index.set(key,retained));
   }
+}
+
+function refreshJobs(previous,cache){
+  if(inflight)return inflight;
+  if(previous&&Date.now()<nextRefreshAttempt)return Promise.resolve(previous);
+  nextRefreshAttempt=Date.now()+10*60000;
+  inflight=(async()=>{
+    try {
+      const result=await collect(previous);
+      await splitDescriptions(result,cache);
+      if(result.jobs.length<100||result.healthySourceCount<result.sourceCount*0.75||!result.registerAvailable){
+        if(previous)throw Error('Incomplete employer or sponsor-register refresh');
+        return {...result,snapshot:'partial'};
+      }
+      keepJobsFromFailedSources(result,previous);
+      const packed=gzipSync(JSON.stringify(result)).toString('base64');
+      const writes=await Promise.allSettled([
+        packed.length<1950000?cache.set(cacheKey,packed,{ttl:172800}):Promise.resolve(),
+        jobArchive.writeSnapshot(result)
+      ]);
+      for(const write of writes)if(write.status==='rejected')console.warn('Snapshot write failed',write.reason?.name);
+      return {...result,snapshot:'refreshed'};
+    }catch(error){
+      if(!previous)throw error;
+      return {...previous,snapshot:'fallback'};
+    }
+  })().finally(()=>{inflight=null});
+  return inflight;
+}
+
+function combineSavedJobs(base,saved){
+  const index=jobArchive.indexJobs(base);
+  const now=Date.now(),uk=ukTime(now);
+  for(const stored of saved.jobs){
+    const {feedText,...job}=stored;
+    if(!jobArchive.isOpen(job,now,uk))continue;
+    const keys=jobArchive.jobKeys(job);
+    const match=keys.map(key=>index.get(key)).find(Boolean);
+    if(match){
+      if(job.description?.length>match.description?.length&&!match.detailKey)match.description=job.description;
+      continue;
+    }
+    base.push(job);
+    keys.forEach(key=>index.set(key,job));
+  }
+  return base;
 }
 
 // The only external discovery inputs are GOV.UK and fixed official careers pages.
@@ -1824,7 +1864,11 @@ async function fetchAdvert(raw){
       const retry=Number(r.headers.get('retry-after')||2);
       if(Number.isFinite(retry)&&retry<=4){await r.body?.cancel();await new Promise(resolve=>setTimeout(resolve,Math.max(retry,1)*1000));r=await request()}
     }
-    if(!r.ok)throw Error('Advert unavailable '+r.status);
+    if(!r.ok){
+      const error=Error('Advert unavailable '+r.status);
+      if(r.status===410&&url===raw)error.code='ADVERT_GONE';
+      throw error;
+    }
     return r;
   };
   try{
@@ -1883,6 +1927,31 @@ async function readAdvert(key,res){
     return res.status(200).json({description,...advertEvidence(description)});
   }catch(e){console.warn('Advert detail',e.message);return res.status(404).json({error:'Advert unavailable'})}
 }
+async function readSavedAdvert(key,res){
+  if(!/^[a-f0-9]{64}$/.test(key))return res.status(404).json({error:'Advert unavailable'});
+  const { getCache, waitUntil }=await import('@vercel/functions');
+  const cache=getCache();
+  const archive=await jobArchive.readArchive().catch(()=>({jobs:[]}));
+  const job=archive.jobs.find(row=>row.archiveKey===key);
+  if(!job||!jobArchive.isOpen(job))return res.status(404).json({error:'Advert unavailable'});
+  const cacheKey='uk-archive-advert-'+key;
+  let description=await cache.get(cacheKey).catch(()=>null);
+  if(!description){
+    try {
+      description=job.feedText?.length>1800?job.feedText:await fetchAdvert(job.applyUrl);
+    } catch(error) {
+      if(error.code==='ADVERT_GONE'){
+        waitUntil(jobArchive.updateArchive([],key).catch(()=>{}));
+        return res.status(410).json({closed:true});
+      }
+    }
+    if(!description)description=job.feedText;
+    if(!description)return res.status(200).json({unavailable:true});
+    waitUntil(cache.set(cacheKey,description,{ttl:3600}).catch(()=>{}));
+  }
+  res.setHeader('Cache-Control','private, max-age=900');
+  return res.status(200).json({description,...advertEvidence(description)});
+}
 let registerPromise,registerUntil=0;
 function liveRegister(){
  if(!registerPromise||Date.now()>registerUntil){
@@ -1928,8 +1997,8 @@ async function queryPortalKit(query,location,part){
     const locationText=clean(row.location||'Location not supplied');
     jobs.push({
       id:'live:'+url.href,live:true,crawler:'PortalKit',applyUrl:url.href,sourceUrl:url.href,
-      title,employer,description,platform,location:locationText,publishedAt,closing,
-      ...(part!==undefined?{expanded:true,reqId:row.reqId}:{}),
+      title,employer,description,feedText:feed.slice(0,12000),platform,location:locationText,publishedAt,closing,
+      ...(part!==undefined?{expanded:true}:{}),reqId:row.reqId,
       ...details(title,description,locationText,row.salary||''),level:level(title,description),
       employmentType:employmentType('',title,description),salary:clean(row.salary||'See original advert'),
       ...info,registerChecked:!!register,
@@ -1951,7 +2020,30 @@ async function liveSearch(req,res){
   if(part!==undefined&&part!=='direct'&&!/^\d{1,4}$/.test(String(part)))return res.status(400).json({error:'Invalid batch'});
   const key=JSON.stringify([query.toLowerCase(),location.toLowerCase(),part]);
   if(!liveSearches.has(key))liveSearches.set(key,queryPortalKit(query,location,part).finally(()=>liveSearches.delete(key)));
-  try{return res.status(200).json(await liveSearches.get(key))}
+  try{
+    const data=await liveSearches.get(key);
+    const {getCache,waitUntil}=await import('@vercel/functions');
+    const cache=getCache();
+    const [archive,home]=await Promise.all([
+      jobArchive.readArchive().catch(()=>({jobs:[]})),
+      readHomeSnapshot(cache)
+    ]);
+    const savedIndex=jobArchive.indexJobs(archive.jobs);
+    const homeIndex=jobArchive.indexJobs(home?.jobs||[]);
+    const stamp=new Date().toISOString();
+    const storedJobs=[];
+    const jobs=data.jobs.map(job=>{
+      const {feedText,...publicJob}=job;
+      const keys=jobArchive.jobKeys(job);
+      const saved=keys.map(key=>savedIndex.get(key)).find(Boolean);
+      if(!keys.some(key=>homeIndex.has(key))||saved)storedJobs.push(job);
+      const firstDiscoveredAt=saved?.firstDiscoveredAt||(!keys.some(key=>homeIndex.has(key))?stamp:null);
+      return firstDiscoveredAt?{...publicJob,firstDiscoveredAt}:publicJob;
+    });
+    const persist=jobArchive.updateArchive(storedJobs).catch(error=>console.warn('Saving discovered vacancies failed',error.name));
+    waitUntil(persist);
+    return res.status(200).json({...data,jobs});
+  }
   catch(error){console.error('PortalKit search failed',error.name,error.message);return res.status(502).json({error:'PortalKit is temporarily unavailable.'})}
 }
 module.exports=async function handler(req,res){
@@ -1961,14 +2053,22 @@ module.exports=async function handler(req,res){
   try{
     if(req.query?.advert!==undefined)return readAdvert(String(req.query.advert),res);
     if(req.query?.detail!==undefined)return readDescription(String(req.query.detail),res);
-    if(!inflight)inflight=refresh().finally(()=>{inflight=null});
-    const data=await inflight;
-    const uk=new Date().toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
+    if(req.query?.savedAdvert!==undefined)return readSavedAdvert(String(req.query.savedAdvert),res);
+    const {getCache,waitUntil}=await import('@vercel/functions');
+    const cache=getCache();
+    const [previous,saved]=await Promise.all([
+      readHomeSnapshot(cache),
+      jobArchive.readArchive().catch(error=>{console.warn('Archive read failed',error.name);return {jobs:[]}})
+    ]);
+    let data=previous?{...previous,snapshot:'shared'}:null;
+    if(!previous||due(previous.checkedAt)){
+      if(req.query?.warm==='1'||!previous&&!saved.jobs.length)data=await refreshJobs(previous,cache);
+      else waitUntil(refreshJobs(previous,cache).catch(error=>console.warn('Background jobs refresh failed',error.name)));
+    }
     const recent=postingWindow();
-    const jobs=data.jobs.filter(j=>recent(j)&&(!j.closing||uk<j.closing)&&(!j.reviewUntil||Date.parse(j.reviewUntil)>Date.now()));
-    const ttl=Math.max(1,Math.min(300,Math.floor((windowMs-Date.now()%windowMs)/1000)));
-    res.setHeader('Cache-Control',data.snapshot==='fallback'?'no-store':'s-maxage='+ttl);
-    return res.status(200).json({...data,jobs});
+    const jobs=combineSavedJobs((data?.jobs||[]).filter(j=>recent(j)&&jobArchive.isOpen(j)).map(j=>({...j})),saved);
+    res.setHeader('Cache-Control',req.query?.warm==='1'?'no-store':'s-maxage=45, stale-while-revalidate=120');
+    return res.status(200).json({...data,jobs,savedJobCount:saved.jobs.length});
   }catch{
     res.setHeader('Cache-Control','no-store');
     return res.status(503).json({error:'No recent vacancy snapshot available. Try again later.',jobs:[]});

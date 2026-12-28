@@ -2,6 +2,7 @@
   "name": "sponsorpath-uk",
   "private": true,
   "dependencies": {
-    "@vercel/functions": "3.13.0"
+    "@vercel/functions": "3.13.0",
+    "@vercel/blob": "3.0.1"
   }
 }
