@@ -96,7 +96,9 @@ test('unsupported links stop at the request boundary with no outgoing requests',
 });
 test('browser scripts remain valid with automatic employer search',()=>{
  const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
- for(const [,s] of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g))new Function(s);
+ for(const [,attrs,s] of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)){
+   if(/application\/ld\+json/i.test(attrs))JSON.parse(s);else new Function(s);
+ }
  assert(!html.includes('id="board-search"'));
  assert(html.includes('void runNativeSearch(query,location)'));
  assert(html.includes("batch('direct'),batch('supplement')"));

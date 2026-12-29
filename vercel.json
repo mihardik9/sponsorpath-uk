@@ -24,6 +24,18 @@
     {
       "source": "/jobs/:id",
       "destination": "/api/share-job?id=:id"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/seo?view=sitemap"
+    },
+    {
+      "source": "/vacancies",
+      "destination": "/api/seo?view=directory"
+    },
+    {
+      "source": "/vacancies/:role",
+      "destination": "/api/seo?view=directory&role=:role"
     }
   ]
 }
