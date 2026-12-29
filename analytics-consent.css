@@ -1,0 +1,4 @@
+.ga-privacy-footer{max-width:920px;margin:0 auto 24px;padding:0 16px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:14px}
+.ga-settings,.ga-actions button{font:600 14px/1.4 system-ui,sans-serif;background:white;color:#062895;border:1px solid #527493;border-radius:7px;padding:9px 13px;cursor:pointer}
+.ga-consent-panel{position:fixed;z-index:1000;bottom:12px;right:12px;left:12px;margin-left:auto;width:min(450px,calc(100% - 24px));box-sizing:border-box;padding:18px;background:white;color:#152443;border:1px solid #b7c9df;border-radius:12px;box-shadow:0 3px 18px #15244330;font-size:14px;line-height:1.5}
+.ga-consent-panel[hidden]{display:none}.ga-consent-panel h2{font-size:17px;margin:0 0 6px}.ga-consent-panel p{margin:0 0 10px}.ga-actions{display:flex;gap:8px;flex-wrap:wrap}.ga-actions button{flex:1}.ga-current:empty{display:none}.ga-consent-panel a{color:#062895}.ga-current:not(:empty){margin-top:8px}
