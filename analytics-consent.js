@@ -16,7 +16,7 @@
   const preference = () => readChoice(name);
   const trafficPreference = () => readChoice(trafficName);
   function safePath(path) {
-    return /^\/jobs\/[A-Za-z0-9_-]{16}$/.test(path) || /^\/vacancies(?:\/(?:data-analyst|software-engineer|devops-engineer|data-engineer))?$/.test(path) ? path : '/';
+    return /^\/jobs\/[A-Za-z0-9_-]{16}$/.test(path) || /^\/vacancies(?:\/(?:data-analyst|software-engineer|devops-engineer|data-engineer|business-analyst|data-scientist|cyber-security|mechanical-engineer|sap-consultant|servicenow|finance-risk-analyst|robotics-engineer)(?:\/(?:london|manchester|birmingham|bristol|leeds|edinburgh|glasgow|belfast|cardiff|reading|cambridge|oxford|newcastle|nottingham|sheffield|liverpool))?)?$/.test(path) || /^\/locations(?:\/(?:london|manchester|birmingham|bristol|leeds|edinburgh|glasgow|belfast|cardiff|reading|cambridge|oxford|newcastle|nottingham|sheffield|liverpool))?$/.test(path) || /^\/employers(?:\/[a-z0-9-]{1,64}-[a-f0-9]{10})?$/.test(path) || /^\/(?:insights|guides\/visa-sponsorship)$/.test(path) ? path : '/';
   }
   function referrer() {
     try {
