@@ -65,6 +65,12 @@ function vacancy(job){
  const text=clean(job.description).slice(0,24000),title=job.title||'',p=cvProfile(text,title);
  p.domains=tags(text,domains);p.credentials=tags(sentences(text).filter(x=>!optional.test(x)&&!/equivalent (?:practical )?experience|degree and\/or experience|no degree required/i.test(x)).join(' '),credentials);
  p.must=[];p.extra=[];p.core=[];p.min=null;
+ // A technology called out in the title is stronger evidence than a passing mention.
+ const headline=cvProfile('',title).tools;
+ if(headline.length){
+   if(headline.length>1&&/\bor\b|\//i.test(title))p.must.push(headline.join(' / '));
+   else p.must.push(...headline);
+ }
  p.lead=/\b(?:principal|staff|director|head of|lead|vice president|vp|architect)\b/i.test(title);
  p.senior=p.senior||p.lead||job.level==='Senior title';
  p.short=text.trim().length<50;
@@ -149,10 +155,12 @@ function compare(cv,p){
  if(p.senior&&years!==null&&years<2)score=Math.min(score,39);
  if(!work.length&&!demonstrated.length&&!same)score=Math.min(score,24);
  if(!work.length)score=Math.min(score,demonstrated.length?64:39);
+ if(!tools.length&&work.length===1&&fits===null)score=Math.min(score,49);
+ if(tools.length&&!tools.some(value)&&fits===null)score=Math.min(score,49);
  if(!same||!p.work.length||p.short||qual.length||p.min&&years===null)score=Math.min(score,79);
  if((!cv.work.length&&!cv.roles.length)||(!p.work.length&&!tools.length)||!weight||(p.short&&!p.work.length))score=null;
  const label=score===null?'Insufficient evidence':score+'% · '+(score>=85?'Excellent fit':score>=70?'Strong fit':score>=55?'Potential fit':score>=40?'Stretch':'Low fit');
- const rank=score??(same&&!level&&!shortfall?35:0);
+ const rank=score===null?(same&&!level&&!shortfall?35:0):score+Math.min(0.9,demonstrated.length*0.2+work.length*0.05);
  return {score,rank,label,detail:[...checks,...reason].join(' · '),fits,essentials:p.must.length>0&&!missing.length};
 }
 return {candidate,vacancy,compare,experience};

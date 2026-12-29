@@ -63,3 +63,11 @@ test('senior and principal openings do not outrank equivalent regular roles for 
  assert(score('Frontend Developer - React')>score('Senior Frontend Developer - React'));
  assert(score('Frontend Developer - React')<100);
 });
+
+test('a technical title requires evidence of that stack, with alternatives supported',()=>{
+ const profile='Software Engineer, 3 years experience. Developed REST APIs and web applications using Java and React. Wrote unit tests.';
+ const text='Develop REST APIs and web applications. Write unit tests. 3 years required.';
+ const python=fit(text,'Python Software Developer - Algos',profile);
+ assert(python.score<55);assert.match(python.detail,/Required, not found in CV: Python/);
+ assert(fit(text,'Frontend Developer - Angular / React',profile).essentials);
+});

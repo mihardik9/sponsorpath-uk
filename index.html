@@ -246,7 +246,7 @@ html{overscroll-behavior-y:none}
         <details id="paste-panel"><summary>Paste CV text</summary><p>Include a role title and examples of work you completed. Leave out contact details. Text stays in this browser.</p><textarea aria-label="CV experience" id="experience-text" autocomplete="off" spellcheck="false" rows="5" maxlength="150000"></textarea><button id="compare-text" type="button">Compare experience</button></details>
 </div></div>
 <div id="fit-filters" hidden>
-<label>CV relevance <select id="cv-band"><option value="">All matches</option><option value="85">85%+ Excellent</option><option value="70">70%+ Strong</option><option value="55">55%+ Potential</option><option value="40">40%+ Stretch</option></select></label>
+<button type="button" class="secondary" id="refresh-fit">Refresh ranking</button><label>CV relevance <select id="cv-band"><option value="">All matches</option><option value="85">85%+ Excellent</option><option value="70">70%+ Strong</option><option value="55">55%+ Potential</option><option value="40">40%+ Stretch</option></select></label>
 <label><input type="checkbox" id="cv-years"> Meets stated years</label>
 <label><input type="checkbox" id="cv-must"> All detected essential tools</label>
 <label><input type="checkbox" id="cv-visa"> Sponsorship stated or considered</label>
@@ -560,9 +560,10 @@ function refreshFit(job,card,copy){
    const box=root.querySelector('.match');
    if(!box)continue;
    box.querySelector('strong').textContent=m.label;
-   box.querySelector('[data-fit-info]').textContent=matchText(m,job);
+   box.querySelector('[data-fit-info]').textContent=matchText(m,job)+(job.cv?.score!==m.score?' · Updated from full advert. Select Refresh ranking to reorder.':'');
  }
 }
+$('refresh-fit').onclick=()=>{$('order').value='match';render()};
 for(const id of ['cv-band','cv-years','cv-must','cv-visa'])$(id).onchange=()=>render();
 function analyseExperience(text){
  if(!text.trim())throw Error('Please provide readable CV text.');
