@@ -414,11 +414,12 @@ function linkIsFromSource(value, source) {
   } catch {return false}
 }
 
-const refusal=/\b(?:cannot|can't|not able to|unable to|will not|do not|does not|won't|don't|doesn't|not eligible (?:for|to)|not in a position to)\s+(?:currently |be able to |offer |provide |support |arrange |facilitate |obtain |any |uk |a |work |skilled worker |visa )*(?:sponsor\b|sponsorship\b)|\b(?:no|without(?: the need for)?) (?:uk |work |visa |skilled worker )*sponsorship\b|\bsponsorship (?:for this (?:role|post) )?(?:(?:is |will be )?(?:unavailable|not (?:available|provided|possible|offered|supported|permitted))|cannot be|will not be|isn't available)/i;
-const conditional=/\b(?:may|might|can consider|open to|consider(?:ing)?|subject to)\b[^.!?]{0,60}\b(?:visa sponsorship|sponsoring|sponsorship)\b|\bsponsorship\b[^.!?]{0,65}\b(?:may|eligible candidates|subject to|case.by.case|considered|welcome|depending on|where applicable)\b/i;
+const refusal=/\b(?:visa |skilled worker )?sponsorship (?:is |will be )?(?:not possible|not available|not being offered|not an option|not on offer|not provided|not supported)\b|\b(?:this (?:role|post|position)|the vacancy) (?:is not eligible|does not qualify) for (?:a |uk |skilled worker |visa )*sponsorship\b|\b(?:cannot|can't|not able to|unable to|will not|do not|does not|won't|don't|doesn't|not eligible (?:for|to)|not in a position to)\s+(?:currently |be able to |offer |provide |support |arrange |facilitate |obtain |any |uk |a |work |skilled worker |visa )*(?:sponsor\b|sponsorship\b)|\b(?:no|without(?: the need for)?) (?:uk |work |visa |skilled worker )*sponsorship\b|\bsponsorship (?:for this (?:role|post) )?(?:(?:is |will be )?(?:unavailable|not (?:available|provided|possible|offered|supported|permitted))|cannot be|will not be|isn't available)/i;
+const conditional=/\b(?:visa |skilled worker )?sponsorship (?:is |will be )?(?:available |offered |provided )?(?:only |if |for eligible |subject to |depending on |not guaranteed|cannot be guaranteed)|\b(?:may|might|can consider|open to|consider(?:ing)?|subject to)\b[^.!?]{0,60}\b(?:visa sponsorship|sponsoring|sponsorship)\b|\bsponsorship\b[^.!?]{0,65}\b(?:may|eligible candidates|subject to|case.by.case|considered|welcome|depending on|where applicable)\b/i;
 const restrictions=/visa sponsorship|work visa|sponsor.{0,16}visa|skilled worker visa|certificate of sponsorship|right to work|unrestricted (?:uk )?work|sponsorship/i;
 function sponsorshipEvidence(text) {
   const t=text.replace(/[’]/g,"'");
+  if(/\bsponsorship (?:is |can |will )?(?:not |never |cannot be )guaranteed\b/i.test(t)&&!refusal.test(t.replace(/sponsorship cannot be guaranteed/ig,'')))return 'check';
   if(refusal.test(t))return 'no';
   if(/(?:cannot|unable to|do not|not able to|won't)[^.!?]{0,65}\bsponsor(?:ship)?\b|sponsorship[^.!?]{0,35}\b(?:not|unavailable|ineligible)\b/i.test(t))return 'check';
   if(conditional.test(t))return 'considered';
@@ -435,7 +436,7 @@ function details(title,description,location,salary,workplace){
   const annual=pay&&!/month|hour|daily|per day|pro rata/i.test(salary)?Number(pay[1].replace(/,|\s/g,'').replace(/k/i,'000')):null;
   return {minimum,mode,annual};
 }
-const positive=/\b(?:(?:we |company )(?:can|will|do|are able to) (?:also )?(?:offer |provide |support )?(?:visa sponsorship|sponsor (?:your |a |work |skilled worker )*visas?)|visa sponsorship (?:is |will be )?(?:available|offered|provided)|we (?:offer|provide) (?:uk )?visa sponsorship)\b/i;
+const positive=/\b(?:uk |skilled worker )visa sponsorship (?:is |will be )?(?:available|offered|provided)\b|\b(?:(?:we |company )(?:can|will|do|are able to) (?:also )?(?:offer |provide |support )?(?:visa sponsorship|sponsor (?:your |a |work |skilled worker )*visas?)|visa sponsorship (?:is |will be )?(?:available|offered|provided)|we (?:offer|provide) (?:uk )?visa sponsorship)\b/i;
 
 function employmentType(raw="", title="", description="") {
   const t=raw+" "+title+" "+description.slice(0,2200);
@@ -1816,7 +1817,7 @@ function advertEvidence(text){
   if(!text)return {evidence:'check',evidenceQuote:'',evidenceSource:'unconfirmed'};
   const nhs=text.match(/(?:applicants|applications)[^.!?]{0,150}(?:skilled worker|certificate of sponsorship)[^.!?]{0,110}(?:welcome|will be considered)/i);
   const evidence=sponsorshipEvidence(text);
-  if(nhs&&evidence!=='no')return {evidence:'considered',evidenceQuote:nhs[0],evidenceSource:'advert'};
+  if(nhs&&!['no','check'].includes(evidence))return {evidence:'considered',evidenceQuote:nhs[0],evidenceSource:'advert'};
   return {evidence,evidenceQuote:evidence==='silent'?'':findEvidenceQuote(text,evidence),evidenceSource:'advert'};
 }
 // Only resolve adverts from a server-created search batch. No client-supplied fetch URLs.
@@ -2102,10 +2103,24 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
   activeDiscovery.set(key,task);
   try{return await task}finally{activeDiscovery.delete(key)}
 }
-async function backgroundDiscovery(){
+async function backgroundDiscovery(cache){
   const {tracked}=require('../lib/uk-discovery.cjs');
   const slot=Math.floor(Date.now()/21600000);
-  return discoverEmployers(tracked[slot%tracked.length],'United Kingdom',[],true);
+  const query=tracked[slot%tracked.length];
+  const regular=discoverEmployers(query,'United Kingdom',[],true);
+  // Run independently so an exhausted quota cannot stop normal discovery.
+  const leads=require('../lib/google-leads.cjs');
+  const supplemental=(async()=>{
+    if(process.env.UK_FREE_SEARCH_VERIFIED!=='yes')return;
+    const key=`uk-grounded-${process.env.VERCEL_ENV}-${slot}`;
+    if(await cache.get(key))return;
+    await cache.set(key,true,{ttl:21600});
+    const links=await leads.collect(query,slot);
+    if(links.length)return discoverEmployers(query,'United Kingdom',links,true);
+  })().catch(()=>console.warn('Google discovery unavailable'));
+  const [result]=await Promise.allSettled([regular,supplemental]);
+  if(result.status==='rejected')throw result.reason;
+  return result.value;
 }
 async function employerSearch(req,res,query,location){
   if(req.method!=='POST'||!/^application\/json\b/i.test(req.headers?.['content-type']||''))
@@ -2203,7 +2218,7 @@ module.exports=async function handler(req,res){
     const recent=postingWindow();
     const jobs=combineSavedJobs((data?.jobs||[]).filter(j=>recent(j)&&jobArchive.isOpen(j)).map(j=>({...j})),saved);
     if(req.query?.warm==='1'){
-      waitUntil(backgroundDiscovery().catch(error=>console.warn('UK discovery deferred',error.name)));
+      waitUntil(backgroundDiscovery(cache).catch(error=>console.warn('UK discovery deferred',error.name)));
       waitUntil(Promise.resolve(refreshAmazonLicences(amazon)).catch(error=>console.warn('Amazon legal employer refresh failed',error.name)));
       waitUntil(refreshExtraEmployers(cache,data?.jobs||[],saved.jobs)
         .catch(error=>console.warn('Additional employer refresh failed',error.name)));
