@@ -40,3 +40,16 @@ test('skills demonstrated in projects outweigh lists',()=>{
  const d='Build interactive dashboards. Must have Power BI in this role.';
  assert(fit(d).score>fit(d,'Data Analyst','Data Analyst. Built dashboards. Skills: Power BI.').score);
 });
+test('generic reporting duties cannot promote unrelated preview jobs',()=>{
+ for(const role of ['Buyer - Topshop','Sales Development Representative','Vice President, Controller']){
+   const bad=fit('Monitor KPI performance and deliver monthly KPI reporting for management.',role);
+   assert(bad.score<25);
+   assert(bad.rank<fit('See original advert').rank);
+ }
+ assert(fit('Build dashboards and publish performance metrics.','Project Controls Analytics Consultant').score<40);
+});
+test('dashboarding and alternative qualifications from real vacancy wording',()=>{
+ const match=fit('1-2 years of experience in a data analyst role. Degree and/or experience in data analytics. Basic knowledge of dashboarding in Power BI.');
+ assert(match.score>=85);
+ assert(!match.detail.includes('Check qualifications'));
+});

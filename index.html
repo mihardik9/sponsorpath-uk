@@ -724,7 +724,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
           (!j.reviewUntil||Date.parse(j.reviewUntil)>Date.now())&&(!j.closing||now<j.closing)&&(!age||(age==="months"?!!j.publishedAt&&recentDate(j):Date.parse(j.publishedAt)>=Date.now()-age*86400000))&&
           eligible(j)&&(!state.cv||!$('cv-visa').checked||['stated','considered'].includes(j.evidence))&&cvFilter(j);
       });if(counts)return found;return found.map(j=>({...j,cv:matchScore(j),score:query?discoveryTools.rankJob(j,query+' '+skill):0}))
-        .sort((a,b)=>(order==='match'&&state.cv&&((b.cv?.score??-1)-(a.cv?.score??-1)))||(order==='closing'&&(a.closing||'9999').localeCompare(b.closing||'9999'))||(!order&&b.score-a.score)||((order==='early'||(!order&&!query))&&rank(a)-rank(b))||(order!=='recent'&&((b.cv?.score||0)+b.score-(a.cv?.score||0)-a.score))||
+        .sort((a,b)=>(order==='match'&&state.cv&&((b.cv?.rank??-1)-(a.cv?.rank??-1)))||(order==='closing'&&(a.closing||'9999').localeCompare(b.closing||'9999'))||(!order&&b.score-a.score)||((order==='early'||(!order&&!query))&&rank(a)-rank(b))||(order!=='recent'&&((b.cv?.score||0)+b.score-(a.cv?.score||0)-a.score))||
           (Date.parse(b.publishedAt||b.activityAt)||0)-(Date.parse(a.publishedAt||a.activityAt)||0)||(Date.parse(b.activityAt||b.updatedAt)||0)-(Date.parse(a.activityAt||a.updatedAt)||0));
     }
     function preview(t){return String(t||'').replace(/&(?:amp;)*lt;/gi,'<').replace(/&(?:amp;)*gt;/gi,'>').replace(/<[^>]*(>|$)/g,' ').replace(/\s+/g,' ').trim()}
