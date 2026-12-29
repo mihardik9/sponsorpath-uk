@@ -260,3 +260,36 @@ test('cooldown state merge never shortens Retry-After or admits unknown provider
   {boards:{[id]:now+3000,'bad':now+5000},providers:{workday:now+10,oracle:now-1}},now);
  assert.deepEqual(result,{boards:{[id]:now+3000},providers:{workday:now+2000}});
 });
+
+test('each daily role reaches all supplemental boards in a week and preserves default coverage',()=>{
+  const extras=require('../lib/rotation.json');
+  const key=b=>[b.kind,b.tenant,b.site].join('/').toLowerCase();
+  for(let role=0;role<4;role++){
+    const reached=new Set();
+    for(let day=0;day<7;day++){
+      const selected=choose([],[],day*4+role,[],true);
+      assert.equal(selected.length,64);
+      assert.equal(new Set(selected.map(key)).size,64);
+      for(const b of selected)if(b.unverified)reached.add(key(b));
+    }
+    assert.deepEqual(reached,new Set(extras.map(key)));
+  }
+});
+test('unfinished board is first even outside its rotation and unknown IDs are ignored',()=>{
+  const b=require('../lib/rotation.json')[20];
+  const id=[b.kind,b.tenant,b.site].join('/').toLowerCase();
+  const chosen=choose([],[],0,[],true,['workday/unknown.wd1/external',id]);
+  assert.equal(chosen.length,65);
+  assert.equal(chosen[0].name,b.name);
+  assert.equal(chosen[0].unverified,true);
+});
+test('503 respects Retry-After for this board only and expires',()=>{
+  let now=Date.now();
+  const policy=require('../lib/uk-discovery.cjs').createRatePolicy({},()=>now);
+  const id='icims/careers-test/jobs';
+  policy.limited('icims',id,{httpStatus:503,retryAt:now+1800000});
+  assert.equal(policy.blocked('icims',id).retryAt,now+1800000);
+  assert.equal(policy.blocked('icims','icims/another/jobs'),null);
+  now+=1800001;
+  assert.equal(policy.blocked('icims',id),null);
+});
