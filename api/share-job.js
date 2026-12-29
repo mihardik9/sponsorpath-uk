@@ -86,7 +86,7 @@ module.exports=async function shareJob(req,res){
     return res.status(405).end();
   }
   res.setHeader('Content-Type','text/html; charset=utf-8');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://www.googletagmanager.com; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; img-src 'self' https://*.google-analytics.com https://*.googletagmanager.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
   if(!ID.test(String(req.query?.id||''))){
     res.setHeader('X-Robots-Tag','noindex');
     return res.status(404).end(render({id:'',job:null,status:'missing'}));

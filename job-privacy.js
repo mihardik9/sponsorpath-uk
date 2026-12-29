@@ -6,6 +6,7 @@
   const banner = document.getElementById('privacy-banner');
   const settings = document.getElementById('privacy-settings');
   const display = document.getElementById('privacy-current');
+  const ga = window.sponsorpathAnalytics;
   let queue = Promise.resolve();
   let permissionVersion = 0;
   const seen = new Set();
@@ -18,8 +19,9 @@
 
   function showSettings(focus = false) {
     const current = preference();
-    display.textContent = current === 'v1.analytics' ? 'Current choice: job analytics allowed.' :
-      current === 'v1.essential' ? 'Current choice: essential only.' : '';
+    const google = ga?.preference();
+    display.textContent = (current === 'v1.analytics' ? 'Job-view analytics: allowed. ' : current === 'v1.essential' ? 'Job-view analytics: off. ' : '') +
+      (google === 'allow' ? 'Google Analytics: allowed.' : google === 'deny' ? 'Google Analytics: off.' : 'Google Analytics: not selected.');
     banner.hidden = false;
     settings.setAttribute('aria-expanded', 'true');
     if (focus) banner.querySelector('h2').focus();
@@ -31,7 +33,7 @@
     if (banner.contains(document.activeElement)) settings.focus();
   }
 
-  function storePreference(analytics) {
+  function storePreference(analytics, google = false) {
     permissionVersion++;
     const value = analytics ? 'v1.analytics' : 'v1.essential';
     document.cookie = cookieName + '=' + value + '.' + Math.floor(Date.now()/1000) + '; Path=/; Secure; SameSite=Lax; Max-Age=15552000';
@@ -39,14 +41,17 @@
       seen.clear();
       queue = queue.then(() => fetch(endpoint, { method:'DELETE', credentials:'same-origin' })).catch(() => {});
     }
+    ga?.setPreference(google);
     hideSettings();
   }
 
   settings.addEventListener('click', () => banner.hidden ? showSettings(true) : hideSettings());
   document.getElementById('privacy-essential').addEventListener('click', () => storePreference(false));
   document.getElementById('privacy-analytics').addEventListener('click', () => storePreference(true));
+  document.getElementById('privacy-google-only').addEventListener('click', () => storePreference(false, true));
+  document.getElementById('privacy-all').addEventListener('click', () => storePreference(true, true));
   banner.addEventListener('keydown', event => { if (event.key === 'Escape') hideSettings(); });
-  if (!preference()) showSettings();
+  if (!preference() || !ga?.preference()) showSettings();
 
   function publishCount(output, data) {
     if (!output.isConnected || !Number.isSafeInteger(data?.views) || data.views < 0) return;
