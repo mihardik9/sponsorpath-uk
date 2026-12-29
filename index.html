@@ -176,7 +176,7 @@ html{overscroll-behavior-y:none}
 #cv-options{max-height:32dvh;overflow:auto;overscroll-behavior:contain}
 @media(max-width:720px){.workspace.detail-open .job-detail{padding-top:8px}.job-detail .detail-back{top:0}.main-picks #more{box-shadow:-4px 0 0 2px white}}
 
-</style>
+#tracker [hidden]{display:none!important}</style>
 <style>
 .job-detail .live-sponsor{margin:14px 0;padding:12px 15px;background:#f2f7fb;border-radius:8px;color:#233e56}
 .job-detail .live-sponsor h3{margin:0;font-size:16px}
@@ -242,6 +242,16 @@ html{overscroll-behavior-y:none}
         <details id="paste-panel"><summary>Paste CV text</summary><p>Include a role title and examples of work you completed. Leave out contact details. Text stays in this browser.</p><textarea aria-label="CV experience" id="experience-text" autocomplete="off" spellcheck="false" rows="5" maxlength="150000"></textarea><button id="compare-text" type="button">Compare experience</button></details>
 </div></div>
 <span class="cv-note" id="cv-note" aria-live="polite"></span>
+<details id="tracker" style="margin:10px 0;padding:10px;border:1px solid #cbd5e1;border-radius:8px">
+<summary style="cursor:pointer;font-weight:600">Application tracker <span id="tracking-label"></span></summary>
+<p>Keep application statuses in this browser. A cookie remembers this device for 180 days. Anyone using this browser can see your history. <a href="/analytics-privacy">Storage details</a></p>
+<form id="track-form" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+<button class="secondary" type="button" id="track-start">Enable tracking</button>
+<label hidden id="track-challenge">Quick check · <span id="track-question"></span> <input type="text" autocomplete="off" inputmode="numeric" maxlength="2" size="4" id="track-answer"></label>
+<button class="secondary" type="submit" id="track-verify" hidden>Verify</button>
+<button type="button" class="secondary" id="track-off" hidden>Clear history</button>
+<label>Show <select id="track-filter" disabled><option value="">Open shortlist</option><option>All</option><option>Not Applied</option><option>Saved</option><option>In Progress</option><option>Applied</option><option>Applied today</option><option>Interview</option><option>Rejected</option><option>Skip</option></select></label>
+</form><p id="track-message" role="status"></p></details>
 <div class="workspace" id="workspace"><div class="listing"><div class="bar"><h1 id="results-title"><span id="role-heading"></span><span id="result-count" aria-live="polite">Checking sources…</span></h1><select id="order" aria-label="Sort by"><option value="">Sort by relevance</option><option value="early">Early careers first</option><option value="recent">Newest posted</option><option value="match">Best match</option><option value="closing">Closing soonest</option></select></div><div class="job-list" tabindex="0" aria-label="Job results" id="job-list" aria-live="polite"><section class="jobs-loading" aria-label="Finding jobs">
         <div class="loading-intro">
           <span class="loading-symbol" aria-hidden="true">
@@ -514,7 +524,7 @@ function formatDetail(copy,job,label,desc,actions){
       }
       if(open){workspace.classList.add('detail-open');if(matchMedia('(max-width:720px)').matches){back.focus({preventScroll:true});}}
     }
-    list.addEventListener('click',event=>{if(event.target.closest('a, [data-save]'))return;const card=event.target.closest('.job');if(card)selectJob(visibleJobs.find(j=>j.applyUrl===card.dataset.url),true);});
+    list.addEventListener('click',event=>{if(event.target.closest('a, [data-save], [data-tracking], label'))return;const card=event.target.closest('.job');if(card)selectJob(visibleJobs.find(j=>j.applyUrl===card.dataset.url),true);});
     $('saved-shortcut').onclick=()=>{$('saved').value=$('saved').value?'':'yes';render();};
     detail.addEventListener('click',event=>{const b=event.target.closest('[data-save]');if(!b)return;const original=[...list.querySelectorAll('[data-save]')].find(x=>x.dataset.save===b.dataset.save);if(original){original.click();if(!$('saved').value)selectJob(visibleJobs.find(j=>j.applyUrl===selectedUrl));}});
 
@@ -649,7 +659,124 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     const sectors={"finance":"Banking & Finance","retail":"E-commerce & Retail","health":"Healthcare & Life Sciences","gaming":"Sports & Gaming","public":"Government & Public Services","tech":"Software, Cloud & AI","consulting":"IT Services & Consulting","education":"Education & EdTech","engineering":"Engineering & Infrastructure","media":"Media & Advertising","travel":"Travel & Logistics","agency":"Staffing & Recruitment","other":"Other industries"};
     const byEmployer=new Map(Object.entries({"finance":"Funding Circle|iwoca|GoHenry|Zopa|MoonPay|Ki Insurance|Addepar|Blockchain.com|Point72|Visa|Legal & General|Wise|Starling Bank|Target Group|Monzo|Jane Street|Validus Risk Management|Experian|Ramp|Kroo Bank|iFAST Global Bank|Crown Agents Bank|Standard Bank Group|Tide|Capstone Investment Advisors","retail":"Motorway|Bazaarvoice|ASOS|Frasers Group|Charlotte Tilbury|Jaded London|Lyst|Kurt Geiger","health":"Lottie|Eucalyptus|Veeva|Kooth|Isla|Our Future Health|HealthHero|Doctor Care Anywhere|uMed","gaming":"Tripledot Studios|Sportradar|Entain|Playtech|Catapult Sports|Fanatics Betting & Gaming|2K|Zynga|Gram Games","tech":"Perplexity|Kpler|Quantexa|Graphcore|Cloudflare|Twilio|MongoDB|OpenAI|Linear|Synthesia|ElevenLabs|Palantir|Eventogy|Intercom|Figma","consulting":"PA Consulting|Sopra Steria|NEC|Third Bridge|Version 1|Endava|Q5 Partners|Solirius|Grayce|Methods Business and Digital Technology","education":"Multiverse|Twinkl","engineering":"Quick Release|Civic Engineers|Sewell Group|Assystem|AECOM|Ramboll","media":"Whalar|WPP|Spotify","travel":"Trainline|loveholidays|Rail Delivery Group|Culina|Forest"}).flatMap(([key,names])=>names.split('|').map(name=>[name,key])));
     const domainKey=j=>j.platform==='Jobs Go Public'?(j.employer==='DHU Healthcare'?'health':'public'):j.platform==='NHS trusts'?'health':j.agency?'agency':j.sector||byEmployer.get(j.employer)||'other';
+    let browserKey='',applications={};
+    const trackingFilter=$('track-filter'),trackMessage=$('track-message');
+    const storageKey=()=> 'sp-browser-apps-v2:'+browserKey;
+    const submitted=['Applied','Interview','Rejected'];
+    function readTracking(){
+      const data=JSON.parse(localStorage.getItem(storageKey())||'{}');
+      if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Invalid history');
+      applications=data;
+    }
+    function setTracker(key){
+      browserKey=key||'';applications={};
+      if(browserKey)try{readTracking()}catch{browserKey='';trackMessage.textContent='Browser storage unavailable.'}
+      $('tracking-label').textContent=browserKey?' · On':'';
+      $('track-start').hidden=!!browserKey;
+      $('track-off').hidden=trackingFilter.disabled=!browserKey;
+      $('track-challenge').hidden=$('track-verify').hidden=true;
+      trackingFilter.value='';
+      if(state.jobs.length)render();
+    }
+    async function trackerRequest(action,answer){
+      const response=await fetch('/api/jobs?tracker=1',{method:'POST',headers:{'Content-Type':'application/json','X-SP-Tracker':'1'},body:JSON.stringify({action,answer}),signal:AbortSignal.timeout(8000)});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||'Tracking unavailable.');
+      return data;
+    }
+    async function trackerAction(action){
+      const start=$('track-start'),verify=$('track-verify'),off=$('track-off');
+      start.disabled=verify.disabled=off.disabled=true;
+      try{
+        const data=await trackerRequest(action,$('track-answer').value);
+        trackMessage.textContent='';
+        if(data.question){
+          $('track-question').textContent=data.question;
+          $('track-challenge').hidden=verify.hidden=false;
+          $('track-answer').value='';$('track-answer').focus();
+        }else if(data.cleared){
+          localStorage.removeItem(storageKey());setTracker('');
+        }else{
+          const key=data.verified?(await trackerRequest('session')).browser:data.browser;
+          if(data.verified&&!key)throw Error('Allow first-party cookies to track applications.');
+          if(key||browserKey)setTracker(key);
+        }
+      }catch(error){
+        if(action!=='session')trackMessage.textContent=error.message;
+        $('track-challenge').hidden=verify.hidden=true;
+      }finally{start.disabled=verify.disabled=off.disabled=false}
+    }
+    $('track-start').onclick=()=>trackerAction('start');
+    $('track-form').onsubmit=e=>{e.preventDefault();if(!$('track-verify').hidden)trackerAction('verify')};
+    $('track-off').onclick=()=>{if(confirm('Delete this browser’s application history and turn off tracking?'))trackerAction('clear')};
+    window.addEventListener('storage',e=>{if(browserKey&&(e.key===storageKey()||e.key===null))setTracker(e.newValue?browserKey:'')});
+    trackerAction('session');
+    trackingFilter.onchange=()=>render();
+    function trackingKeys(job){
+      try{
+        const key=discoveryTools.identity(job);
+        return ['url:'+key.url,...(key.id?['id:'+key.id]:[])];
+      }catch{return ['url:'+job.applyUrl]}
+    }
+    function application(job){
+      return trackingKeys(job).map(k=>applications[k]).find(Boolean)||{status:'Not Applied'};
+    }
+    function londonDay(value){return new Date(value).toLocaleDateString('en-GB',{timeZone:'Europe/London'})}
+    function trackingMatch(job){
+      if(!browserKey)return true;
+      const row=application(job),filter=trackingFilter.value;
+      if(!filter)return !submitted.includes(row.status)&&row.status!=='Skip';
+      if(filter==='Applied today')return !!row.applied&&londonDay(row.applied)===londonDay(Date.now());
+      return filter==='All'||filter===row.status;
+    }
+    function trackingMenu(job){
+      if(!browserKey)return '';
+      const row=application(job);
+      return '<label style="display:block;margin:8px 0">'+'Status <select aria-label="Application status" data-tracking="'+escapeHtml(job.applyUrl)+'">'+
+        ['Not Applied','Saved','In Progress','Applied','Interview','Rejected','Skip'].map(s=>'<option'+(s===row.status?' selected':'')+'>'+s+'</option>').join('')+'</select></label>';
+    }
+    function trackChange(job,status){
+      try{
+        readTracking();
+        const before=application(job);
+        if(before.status===status)return true;
+        if(submitted.includes(before.status)&&!submitted.includes(status)&&!confirm('Reopen this application?'))return false;
+        if(submitted.includes(status)&&!submitted.includes(before.status)&&!confirm('Confirm you submitted an application at '+job.employer+'?'))return false;
+        const now=Date.now(),record={alias:before.alias||crypto.randomUUID(),status,updated:now,applied:submitted.includes(status)?before.applied||now:null};
+        const keys=trackingKeys(job);
+        for(const [k,v] of Object.entries(applications))if(before.alias&&v.alias===before.alias)keys.push(k);
+        record.history=[...(before.history||[]),{status,at:now}];
+        const next={...applications};
+        for(const key of keys)next[key]=record;
+        localStorage.setItem(storageKey(),JSON.stringify(next));applications=next;
+        trackMessage.textContent=status+' · '+job.title;
+        return true;
+      }catch{alert('Unable to save this application. Check browser storage.');return false}
+    }
+    for(const area of [detail,list]){
+      area.addEventListener('change',e=>{
+        if(!e.target.matches('[data-tracking]'))return;
+        const job=visibleJobs.find(j=>j.applyUrl===e.target.dataset.tracking);
+        if(job&&browserKey)trackChange(job,e.target.value);
+        render(currentPage);
+      });
+      area.addEventListener('click',e=>{
+        const link=e.target.closest('a.apply');
+        if(!browserKey||!link)return;
+        const job=visibleJobs.find(j=>j.applyUrl===link.getAttribute('href'));
+        if(!job){e.preventDefault();return}
+        try{readTracking()}catch{e.preventDefault();alert('History unavailable.');return}
+        const status=application(job).status;
+        if(submitted.includes(status)||status==='Skip'){
+          e.preventDefault();alert(status+'. Change the status to reopen.');return;
+        }
+        if(status==='In Progress'&&!confirm('Resume this application?')){e.preventDefault();return}
+        if(!trackChange(job,'In Progress')){e.preventDefault();return}
+        setTimeout(()=>render(currentPage),0);
+      },true);
+    }
     function eligible(j){
+      if(!trackingMatch(j))return false;
       const watched=$('watch-filter').value;
       if(watched&&(watched==='@50'?!watchSet.has(j.employer):watched!==j.employer))return false;
       if($('domain').value&&$('domain').value!==domainKey(j))return false;
@@ -1028,7 +1155,7 @@ return {rankJob,additive,identity};})();
       $('role-heading').textContent=$('query').value.trim()?$('query').value.trim()+' · ':''; $('result-count').textContent=jobs.length.toLocaleString('en-GB')+(jobs.length===1?' job':' jobs');
       $('show-jobs').textContent='Show '+$('result-count').textContent;
       if(!jobs.length){list.innerHTML=`<div class="empty"><h3>${state.jobs.length?'No roles match these filters':'No live listings verified right now'}</h3><p>${state.jobs.length?'Try a different keyword or reset the filters.':'The site does not add sample vacancies. Try refreshing later or check the original employer career pages below.'}</p></div>`;return;}
-      visibleJobs=jobs.slice((page-1)*size,endPage*size);list.innerHTML=visibleJobs.map(job=>{const m=job.cv;const date=job.publishedAt;return `<article class="job" data-url="${escapeHtml(job.applyUrl)}"><div class="job-heading"><span class="employer-mark" aria-hidden="true">${companyIcon(job.employer)}</span><div><h3><button type="button" class="job-select" aria-pressed="false" style="border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:0;cursor:pointer">${escapeHtml(job.title)}</button></h3><p class="company">${escapeHtml(job.employer)}<span class="origin"> · ${escapeHtml(job.platform)}${job.expanded?' · PortalKit discovery':''}</span></p></div></div><p class="list-info">${escapeHtml(job.location)}${job.mode?" · "+escapeHtml(job.mode):""}<span class="when">${job.publishedAt?escapeHtml(dateText(date)):job.closing?"Closes "+escapeHtml(dateText(job.closing)):"Date unknown"}</span></p><div class="badges">${job.firstDiscoveredAt&&Date.now()-Date.parse(job.firstDiscoveredAt)<24*3600000?'<span class="badge newly-found">Newly found</span>':''}<span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span data-evidence class="badge ${job.evidence==='stated'?'stated':'silent'}">${escapeHtml(evidenceLabel(job))}</span><span data-licence class="badge licence-${job.licence}">${escapeHtml(licenceLabel(job))}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span>${job.closing?'<span class="badge deadline">Apply by '+escapeHtml(dateText(job.closing.slice(0,10)+'T12:00:00'))+'</span>':''}</div>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}<p data-register class="meta"${job.sponsorEntity?"":" hidden"}>${job.sponsorEntity?`Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}`:""}</p><p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.lastVerified?"Last checked "+escapeHtml(new Date(job.lastVerified).toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"short",timeStyle:"short"}))+" UK":job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):job.live?"PortalKit · Check original advert":"Open in source feed"}</span>`}<button type="button" aria-label="Save job" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply on company site ↗</a></div></article>`;}).join('');if(!retained)selectJob(visibleJobs[0]);else{
+      visibleJobs=jobs.slice((page-1)*size,endPage*size);list.innerHTML=visibleJobs.map(job=>{const m=job.cv;const date=job.publishedAt;return `<article class="job" data-url="${escapeHtml(job.applyUrl)}"><div class="job-heading"><span class="employer-mark" aria-hidden="true">${companyIcon(job.employer)}</span><div><h3><button type="button" class="job-select" aria-pressed="false" style="border:0;background:none;color:inherit;font:inherit;font-weight:700;text-align:left;padding:0;cursor:pointer">${escapeHtml(job.title)}</button></h3><p class="company">${escapeHtml(job.employer)}<span class="origin"> · ${escapeHtml(job.platform)}${job.expanded?' · PortalKit discovery':''}</span></p></div></div><p class="list-info">${escapeHtml(job.location)}${job.mode?" · "+escapeHtml(job.mode):""}<span class="when">${job.publishedAt?escapeHtml(dateText(date)):job.closing?"Closes "+escapeHtml(dateText(job.closing)):"Date unknown"}</span></p><div class="badges">${job.firstDiscoveredAt&&Date.now()-Date.parse(job.firstDiscoveredAt)<24*3600000?'<span class="badge newly-found">Newly found</span>':''}<span class="badge">${escapeHtml(sectors[domainKey(job)])}</span><span class="badge ${early(job)?'early':''}">${escapeHtml(job.level)}</span><span data-evidence class="badge ${job.evidence==='stated'?'stated':'silent'}">${escapeHtml(evidenceLabel(job))}</span><span data-licence class="badge licence-${job.licence}">${escapeHtml(licenceLabel(job))}</span>${job.publishedAt?'':'<span class="badge undated">Posting date unknown</span>'}${job.mode?`<span class="badge">${escapeHtml(job.mode)}</span>`:""}${job.agency?'<span class="badge agency">STAFFING COMPANY · CHECK CLIENT</span>':''}<span class="badge">${escapeHtml(job.employmentType)}</span>${job.closing?'<span class="badge deadline">Apply by '+escapeHtml(dateText(job.closing.slice(0,10)+'T12:00:00'))+'</span>':''}</div>${job.discovered?`<p class="meta"><a href="${escapeHtml(job.sourceUrl)}" target="_blank" rel="noopener noreferrer">${job.groupBoard?"Group careers page · check hiring entity":job.discovered==="careers"?"Official careers page":"Employer board · register name match"} ↗</a></p>`:""}<p data-register class="meta"${job.sponsorEntity?"":" hidden"}>${job.sponsorEntity?`Register entry · ${escapeHtml(job.sponsorEntity)} ${escapeHtml(job.sponsorRating||"")}`:""}</p><p class="meta">${escapeHtml(job.location)}${job.closing?` · Closes ${escapeHtml(job.closing.replace("T"," ").slice(0,16))} UK`:""}${date?` · ${job.publishedAt?(job.platform==='Lever'?'Created':'Posted'):escapeHtml(job.activityKind)} ${escapeHtml(dateText(date))}`:''}</p><p class="salary">${escapeHtml(job.salary||'Salary not stated in advert')}</p>${job.evidenceQuote?`<p class="evidence-quote">Advert wording: “${escapeHtml(job.evidenceQuote)}”</p>`:''}${job.description?`<p class="job-description">${escapeHtml(preview(job.description).slice(0,245))}${job.description.length>245?'…':''}</p>`:''}<div class="card-bottom">${m?`<span class="match"><strong>${escapeHtml(m.label)}</strong>${m.detail?`<br>${escapeHtml(m.detail)}`:""}</span>`:`<span class="statusline"><span class="dot"></span>${job.lastVerified?"Last checked "+escapeHtml(new Date(job.lastVerified).toLocaleString("en-GB",{timeZone:"Europe/London",dateStyle:"short",timeStyle:"short"}))+" UK":job.reviewed?"Reviewed "+escapeHtml(dateText(job.reviewed)):job.live?"PortalKit · Check original advert":"Open in source feed"}</span>`}${trackingMenu(job)}<button type="button" aria-label="Save job" data-save="${escapeHtml(job.applyUrl)}" aria-pressed="${saved.has(job.applyUrl)}">${saved.has(job.applyUrl)?"Saved ✓":"Save job"}</button><a class="apply" href="${escapeHtml(job.applyUrl)}" target="_blank" rel="noopener noreferrer">Apply on company site ↗</a></div></article>`;}).join('');if(!retained)selectJob(visibleJobs[0]);else{
         for(const c of list.querySelectorAll('.job')){
           const active=c.dataset.url===selectedUrl;c.classList.toggle('selected',active);c.querySelector('.job-select').setAttribute('aria-pressed',String(active));
           if(c.dataset.url===anchor?.dataset.url)list.scrollTop+=c.getBoundingClientRect().top-oldY;
