@@ -266,3 +266,5 @@ main .shell.results{padding:7px 6px 0}
   .top .nav #find{display:none}
   .privacy-banner{padding:14px;bottom:max(10px,env(safe-area-inset-bottom))}
 }
+
+.privacy-choices{display:grid;gap:8px;margin:0 0 12px}.privacy-choices label{display:flex;align-items:center;gap:8px;cursor:pointer}.privacy-choices input{width:18px;height:18px;flex:none;accent-color:#062895}
