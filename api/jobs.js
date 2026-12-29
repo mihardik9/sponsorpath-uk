@@ -2196,6 +2196,7 @@ async function liveSearch(req,res){
   catch(error){console.error('PortalKit search failed',error.name,error.message);return res.status(502).json({error:'PortalKit is temporarily unavailable.'})}
 }
 module.exports=async function handler(req,res){
+  if(req.query?.tracker==='1')return require('../lib/tracker.cjs')(req,res);
   if(req.method==='GET'&&req.query?.query!==undefined)return liveSearch({body:req.query},res);
   if(req.method==='POST')return liveSearch(req,res);
   if(req.method!=='GET'){res.setHeader('Allow','GET, POST');return res.status(405).json({error:'Method not allowed'})}

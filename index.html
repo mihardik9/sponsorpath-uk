@@ -176,7 +176,7 @@ html{overscroll-behavior-y:none}
 #cv-options{max-height:32dvh;overflow:auto;overscroll-behavior:contain}
 @media(max-width:720px){.workspace.detail-open .job-detail{padding-top:8px}.job-detail .detail-back{top:0}.main-picks #more{box-shadow:-4px 0 0 2px white}}
 
-</style>
+#tracker [hidden]{display:none!important}</style>
 <style>
 .job-detail .live-sponsor{margin:14px 0;padding:12px 15px;background:#f2f7fb;border-radius:8px;color:#233e56}
 .job-detail .live-sponsor h3{margin:0;font-size:16px}
@@ -244,10 +244,12 @@ html{overscroll-behavior-y:none}
 <span class="cv-note" id="cv-note" aria-live="polite"></span>
 <details id="tracker" style="margin:10px 0;padding:10px;border:1px solid #cbd5e1;border-radius:8px">
 <summary style="cursor:pointer;font-weight:600">Application tracker <span id="tracking-label"></span></summary>
-<p>Preview on this browser only. Use anonymous codes on a private device. Anyone using this browser can access the history. Colleagues cannot see reservations.</p>
+<p>Keep application statuses in this browser. A cookie remembers this device for 180 days. Anyone using this browser can see your history. <a href="/analytics-privacy">Storage details</a></p>
 <form id="track-form" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-<label>Candidate code <input id="track-code" required maxlength="24" pattern="[A-Za-z0-9_]{1,24}" autocomplete="off"></label>
-<button class="secondary" type="submit">Select</button><button type="button" class="secondary" id="track-off">Stop tracking</button>
+<button class="secondary" type="button" id="track-start">Enable tracking</button>
+<label hidden id="track-challenge">Quick check · <span id="track-question"></span> <input type="text" autocomplete="off" inputmode="numeric" maxlength="2" size="4" id="track-answer"></label>
+<button class="secondary" type="submit" id="track-verify" hidden>Verify</button>
+<button type="button" class="secondary" id="track-off" hidden>Clear history</button>
 <label>Show <select id="track-filter" disabled><option value="">Open shortlist</option><option>All</option><option>Not Applied</option><option>Saved</option><option>In Progress</option><option>Applied</option><option>Applied today</option><option>Interview</option><option>Rejected</option><option>Skip</option></select></label>
 </form><p id="track-message" role="status"></p></details>
 <div class="workspace" id="workspace"><div class="listing"><div class="bar"><h1 id="results-title"><span id="role-heading"></span><span id="result-count" aria-live="polite">Checking sources…</span></h1><select id="order" aria-label="Sort by"><option value="">Sort by relevance</option><option value="early">Early careers first</option><option value="recent">Newest posted</option><option value="match">Best match</option><option value="closing">Closing soonest</option></select></div><div class="job-list" tabindex="0" aria-label="Job results" id="job-list" aria-live="polite"><section class="jobs-loading" aria-label="Finding jobs">
@@ -657,24 +659,58 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     const sectors={"finance":"Banking & Finance","retail":"E-commerce & Retail","health":"Healthcare & Life Sciences","gaming":"Sports & Gaming","public":"Government & Public Services","tech":"Software, Cloud & AI","consulting":"IT Services & Consulting","education":"Education & EdTech","engineering":"Engineering & Infrastructure","media":"Media & Advertising","travel":"Travel & Logistics","agency":"Staffing & Recruitment","other":"Other industries"};
     const byEmployer=new Map(Object.entries({"finance":"Funding Circle|iwoca|GoHenry|Zopa|MoonPay|Ki Insurance|Addepar|Blockchain.com|Point72|Visa|Legal & General|Wise|Starling Bank|Target Group|Monzo|Jane Street|Validus Risk Management|Experian|Ramp|Kroo Bank|iFAST Global Bank|Crown Agents Bank|Standard Bank Group|Tide|Capstone Investment Advisors","retail":"Motorway|Bazaarvoice|ASOS|Frasers Group|Charlotte Tilbury|Jaded London|Lyst|Kurt Geiger","health":"Lottie|Eucalyptus|Veeva|Kooth|Isla|Our Future Health|HealthHero|Doctor Care Anywhere|uMed","gaming":"Tripledot Studios|Sportradar|Entain|Playtech|Catapult Sports|Fanatics Betting & Gaming|2K|Zynga|Gram Games","tech":"Perplexity|Kpler|Quantexa|Graphcore|Cloudflare|Twilio|MongoDB|OpenAI|Linear|Synthesia|ElevenLabs|Palantir|Eventogy|Intercom|Figma","consulting":"PA Consulting|Sopra Steria|NEC|Third Bridge|Version 1|Endava|Q5 Partners|Solirius|Grayce|Methods Business and Digital Technology","education":"Multiverse|Twinkl","engineering":"Quick Release|Civic Engineers|Sewell Group|Assystem|AECOM|Ramboll","media":"Whalar|WPP|Spotify","travel":"Trainline|loveholidays|Rail Delivery Group|Culina|Forest"}).flatMap(([key,names])=>names.split('|').map(name=>[name,key])));
     const domainKey=j=>j.platform==='Jobs Go Public'?(j.employer==='DHU Healthcare'?'health':'public'):j.platform==='NHS trusts'?'health':j.agency?'agency':j.sector||byEmployer.get(j.employer)||'other';
-    // Device-only pilot. Never include candidate codes in shared URLs or network calls.
-    let candidateCode='',applications={};
+    let browserKey='',applications={};
     const trackingFilter=$('track-filter'),trackMessage=$('track-message');
-    const storageKey=()=> 'sp-applications-v1:'+candidateCode;
+    const storageKey=()=> 'sp-browser-apps-v2:'+browserKey;
     const submitted=['Applied','Interview','Rejected'];
     function readTracking(){
       const data=JSON.parse(localStorage.getItem(storageKey())||'{}');
       if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Invalid history');
       applications=data;
     }
-    function switchCandidate(value){
-      candidateCode=value;applications={};trackMessage.textContent='';
-      try{if(value)readTracking()}catch{candidateCode='';trackMessage.textContent='History unavailable. Tracking is off.'}
-      $('tracking-label').textContent=candidateCode?' · '+candidateCode:'';
-      trackingFilter.disabled=!candidateCode;trackingFilter.value='';render();
+    function setTracker(key){
+      browserKey=key||'';applications={};
+      if(browserKey)try{readTracking()}catch{browserKey='';trackMessage.textContent='Browser storage unavailable.'}
+      $('tracking-label').textContent=browserKey?' · On':'';
+      $('track-start').hidden=!!browserKey;
+      $('track-off').hidden=trackingFilter.disabled=!browserKey;
+      $('track-challenge').hidden=$('track-verify').hidden=true;
+      trackingFilter.value='';
+      if(state.jobs.length)render();
     }
-    $('track-form').onsubmit=e=>{e.preventDefault();switchCandidate($('track-code').value.trim().toUpperCase())};
-    $('track-off').onclick=()=>{$('track-code').value='';switchCandidate('')};
+    async function trackerRequest(action,answer){
+      const response=await fetch('/api/jobs?tracker=1',{method:'POST',headers:{'Content-Type':'application/json','X-SP-Tracker':'1'},body:JSON.stringify({action,answer}),signal:AbortSignal.timeout(8000)});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||'Tracking unavailable.');
+      return data;
+    }
+    async function trackerAction(action){
+      const start=$('track-start'),verify=$('track-verify'),off=$('track-off');
+      start.disabled=verify.disabled=off.disabled=true;
+      try{
+        const data=await trackerRequest(action,$('track-answer').value);
+        trackMessage.textContent='';
+        if(data.question){
+          $('track-question').textContent=data.question;
+          $('track-challenge').hidden=verify.hidden=false;
+          $('track-answer').value='';$('track-answer').focus();
+        }else if(data.cleared){
+          localStorage.removeItem(storageKey());setTracker('');
+        }else{
+          const key=data.verified?(await trackerRequest('session')).browser:data.browser;
+          if(data.verified&&!key)throw Error('Allow first-party cookies to track applications.');
+          if(key||browserKey)setTracker(key);
+        }
+      }catch(error){
+        if(action!=='session')trackMessage.textContent=error.message;
+        $('track-challenge').hidden=verify.hidden=true;
+      }finally{start.disabled=verify.disabled=off.disabled=false}
+    }
+    $('track-start').onclick=()=>trackerAction('start');
+    $('track-form').onsubmit=e=>{e.preventDefault();if(!$('track-verify').hidden)trackerAction('verify')};
+    $('track-off').onclick=()=>{if(confirm('Delete this browser’s application history and turn off tracking?'))trackerAction('clear')};
+    window.addEventListener('storage',e=>{if(browserKey&&(e.key===storageKey()||e.key===null))setTracker(e.newValue?browserKey:'')});
+    trackerAction('session');
     trackingFilter.onchange=()=>render();
     function trackingKeys(job){
       try{
@@ -687,16 +723,16 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     }
     function londonDay(value){return new Date(value).toLocaleDateString('en-GB',{timeZone:'Europe/London'})}
     function trackingMatch(job){
-      if(!candidateCode)return true;
+      if(!browserKey)return true;
       const row=application(job),filter=trackingFilter.value;
       if(!filter)return !submitted.includes(row.status)&&row.status!=='Skip';
       if(filter==='Applied today')return !!row.applied&&londonDay(row.applied)===londonDay(Date.now());
       return filter==='All'||filter===row.status;
     }
     function trackingMenu(job){
-      if(!candidateCode)return '';
+      if(!browserKey)return '';
       const row=application(job);
-      return '<label style="display:block;margin:8px 0">'+escapeHtml(candidateCode)+' · <select aria-label="Application status" data-tracking="'+escapeHtml(job.applyUrl)+'">'+
+      return '<label style="display:block;margin:8px 0">'+'Status <select aria-label="Application status" data-tracking="'+escapeHtml(job.applyUrl)+'">'+
         ['Not Applied','Saved','In Progress','Applied','Interview','Rejected','Skip'].map(s=>'<option'+(s===row.status?' selected':'')+'>'+s+'</option>').join('')+'</select></label>';
     }
     function trackChange(job,status){
@@ -704,8 +740,8 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
         readTracking();
         const before=application(job);
         if(before.status===status)return true;
-        if(submitted.includes(before.status)&&!submitted.includes(status)&&!confirm('Reopen this application for '+candidateCode+'?'))return false;
-        if(submitted.includes(status)&&!submitted.includes(before.status)&&!confirm('Confirm submission for '+candidateCode+' at '+job.employer+'?'))return false;
+        if(submitted.includes(before.status)&&!submitted.includes(status)&&!confirm('Reopen this application?'))return false;
+        if(submitted.includes(status)&&!submitted.includes(before.status)&&!confirm('Confirm you submitted an application at '+job.employer+'?'))return false;
         const now=Date.now(),record={alias:before.alias||crypto.randomUUID(),status,updated:now,applied:submitted.includes(status)?before.applied||now:null};
         const keys=trackingKeys(job);
         for(const [k,v] of Object.entries(applications))if(before.alias&&v.alias===before.alias)keys.push(k);
@@ -713,7 +749,7 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
         const next={...applications};
         for(const key of keys)next[key]=record;
         localStorage.setItem(storageKey(),JSON.stringify(next));applications=next;
-        trackMessage.textContent=candidateCode+' · '+status+' · '+job.title;
+        trackMessage.textContent=status+' · '+job.title;
         return true;
       }catch{alert('Unable to save this application. Check browser storage.');return false}
     }
@@ -721,25 +757,24 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
       area.addEventListener('change',e=>{
         if(!e.target.matches('[data-tracking]'))return;
         const job=visibleJobs.find(j=>j.applyUrl===e.target.dataset.tracking);
-        if(job&&candidateCode)trackChange(job,e.target.value);
+        if(job&&browserKey)trackChange(job,e.target.value);
         render(currentPage);
       });
       area.addEventListener('click',e=>{
         const link=e.target.closest('a.apply');
-        if(!candidateCode||!link)return;
+        if(!browserKey||!link)return;
         const job=visibleJobs.find(j=>j.applyUrl===link.getAttribute('href'));
         if(!job){e.preventDefault();return}
         try{readTracking()}catch{e.preventDefault();alert('History unavailable.');return}
         const status=application(job).status;
         if(submitted.includes(status)||status==='Skip'){
-          e.preventDefault();alert(candidateCode+' · '+status+'. Change the status to reopen.');return;
+          e.preventDefault();alert(status+'. Change the status to reopen.');return;
         }
-        if(status==='In Progress'&&!confirm('Resume this application for '+candidateCode+'?')){e.preventDefault();return}
+        if(status==='In Progress'&&!confirm('Resume this application?')){e.preventDefault();return}
         if(!trackChange(job,'In Progress')){e.preventDefault();return}
         setTimeout(()=>render(currentPage),0);
       },true);
     }
-    window.addEventListener('storage',e=>{if(candidateCode&&e.key===storageKey()){try{readTracking();render()}catch{switchCandidate('')}}});
     function eligible(j){
       if(!trackingMatch(j))return false;
       const watched=$('watch-filter').value;
