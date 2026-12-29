@@ -2049,7 +2049,7 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
   const {getCache}=await import('@vercel/functions');
   const cache=getCache();
   const scope=process.env.VERCEL_ENV==='preview'?'preview':'live';
-  const key='uk-native-v3-'+scope+'-'+require('node:crypto').createHash('sha256')
+  const key='uk-native-v4-'+scope+'-'+require('node:crypto').createHash('sha256')
     .update(JSON.stringify([query.toLowerCase(),location.toLowerCase(),links,background,boardIds])).digest('hex');
   if(activeDiscovery.has(key))return activeDiscovery.get(key);
   const task=(async()=>{
@@ -2064,7 +2064,21 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
     }
     const helpers={clean,inUk,jobSchema,liveRegister,makeExtraVacancy,
       matches:(title,q)=>extraEmployers.roleWeight({title},q)>0};
-    const result=await discovery.discover({query,location,links,archive,base,background,boardIds},helpers);
+    // Share cooldowns between role and continuation requests; never share preview
+    // cooldown state with live production. Cache persistence is best effort.
+    const rateKey='uk-native-rate-v1-'+scope;
+    const ratePolicy=discovery.createRatePolicy(await cache.get(rateKey).catch(()=>null));
+    let result;
+    try{result=await discovery.discover({query,location,links,archive,base,background,boardIds,ratePolicy},helpers)}
+    finally{
+      if(ratePolicy.changed){
+        const latest=await cache.get(rateKey).catch(()=>null);
+        const state=discovery.mergeRateState(latest,ratePolicy.snapshot());
+        const until=Math.max(Date.now(),...Object.values(state.boards),...Object.values(state.providers));
+        await cache.set(rateKey,state,{ttl:Math.max(86400,Math.ceil((until-Date.now())/1000)+60)})
+          .catch(error=>console.warn('Native employer cooldown cache unavailable',error.name));
+      }
+    }
     const {jobs,...stats}=result;
     const known=jobArchive.indexJobs([...base,...archive.filter(j=>j.extraMethod!=='employer-discovery')]);
     const accepted=[];
@@ -2077,7 +2091,11 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
     if(accepted.length)await jobArchive.updateArchive(accepted);
     const urls=accepted.map(j=>j.applyUrl);
     await cache.set(key,{stats,urls},{ttl:background?19800:600}).catch(()=>{});
-    if(background)console.info('UK employer discovery',JSON.stringify({query,checked:stats.checked,failed:stats.failed,partial:stats.partial,deferredBoards:stats.deferredBoards,verified:urls.length,outcomes:stats.boardOutcomes}));
+    // Keep details short enough for runtime log limits; report even for a manual
+    // scan so a rate-limited board never disappears into an aggregate count.
+    console.info('UK employer discovery summary',JSON.stringify({query,background,boards:stats.boards,checked:stats.checked,failed:stats.failed,partial:stats.partial,deferredBoards:stats.deferredBoards,rateLimitedBoards:stats.rateLimitedBoards,cooldownBoards:stats.cooldownBoards,advertCooldown:stats.advertCooldown,advertFailures:stats.advertFailures,verified:urls.length}));
+    for(let i=0;i<stats.boardOutcomes.length;i+=5)
+      console.info('UK employer outcomes',JSON.stringify({query,background,offset:i,boards:stats.boardOutcomes.slice(i,i+5)}));
     const persisted=background?[]:(await jobArchive.readArchive()).jobs.filter(j=>urls.includes(j.applyUrl));
     return {...stats,jobs:background?[]:additionalSearchMatches(persisted,[],query,location)};
   })();

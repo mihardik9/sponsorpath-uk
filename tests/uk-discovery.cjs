@@ -191,3 +191,69 @@ test('advert verification uses consistent public reader headers and classifies f
  const r=await discover({query,links:[wd]},helpers);
  assert.equal(r.jobs.length,0);assert.equal(r.unavailable,1);assert.equal(r.advertFailures.http_429,1);
 });
+
+test('Retry-After seconds and HTTP date are honoured',()=>{
+ const {retryAfterAt}=require('../lib/uk-discovery.cjs');
+ const now=Date.UTC(2026,11,29,12);
+ assert.equal(retryAfterAt('7200',now),now+7200000);
+ assert.equal(retryAfterAt(new Date(now+10800000).toUTCString(),now),now+10800000);
+ for(const v of [null,'','invalid','0','999999999999999999999'])assert.equal(retryAfterAt(v,now),undefined);
+});
+
+test('provider pressure pauses only that provider without falsely counting zero vacancies',async t=>{
+ const {createRatePolicy}=require('../lib/uk-discovery.cjs');
+ const chosen=[...choose([],[],0).filter(b=>b.kind==='workday').slice(0,12),...choose([],[ora],0)];
+ let wdCalls=0,oraCalls=0;
+ stub(t,url=>{
+  if(url.includes('myworkdayjobs')){wdCalls++;return new Response('',{status:429,headers:{'Retry-After':'7200'}})}
+  oraCalls++;return Response.json({items:[{TotalJobsCount:0,requisitionList:[]}]});
+ });
+ const policy=createRatePolicy();
+ const r=await scan(query,'UK',chosen,helpers,AbortSignal.timeout(3000),policy);
+ assert(wdCalls>=3&&wdCalls<=4);assert.equal(oraCalls,1);
+ assert.equal(r.rateLimitedBoards,wdCalls);assert.equal(r.failed,wdCalls);
+ assert.equal(r.cooldownBoards,12-wdCalls);assert.equal(r.checked,1);
+ assert.equal(r.checked+r.failed+r.cooldownBoards+r.deferredBoards,chosen.length);
+ assert(r.boardOutcomes.filter(o=>o.status==='cooldown').every(o=>o.retryAt&&o.reason==='provider_cooldown'));
+});
+
+test('shared cooldown blocks a different role and expires without losing observations',async t=>{
+ const {createRatePolicy}=require('../lib/uk-discovery.cjs');
+ let now=Date.now(),calls=0;
+ const chosen=choose([],[wd],0),clock=()=>now;
+ stub(t,()=>{calls++;return calls===1?new Response('',{status:429,headers:{'Retry-After':'7200'}}):Response.json({total:0,jobPostings:[]});});
+ const first=createRatePolicy({},clock);
+ const scan1=await scan(query,'UK',chosen,helpers,AbortSignal.timeout(3000),first);
+ assert.equal(scan1.rateLimitedBoards,1);assert(first.changed);
+ const second=createRatePolicy(first.snapshot(),clock);
+ const scan2=await scan('Software Engineer','UK',chosen,helpers,AbortSignal.timeout(3000),second);
+ assert.equal(calls,1);assert.equal(scan2.cooldownBoards,1);assert.equal(scan2.checked,0);
+ now+=7201000;
+ const scan3=await scan('Software Engineer','UK',chosen,helpers,AbortSignal.timeout(3000),second);
+ assert(calls>1);assert.equal(scan3.checked,1);assert.equal(scan3.cooldownBoards,0);
+});
+
+test('rate limiting on later page records partial rows and board cooldown',async t=>{
+ const {createRatePolicy}=require('../lib/uk-discovery.cjs');
+ const policy=createRatePolicy();let calls=0;
+ stub(t,()=>++calls===1?Response.json({items:[{TotalJobsCount:50,requisitionList:Array.from({length:25},(_,i)=>({Id:i+1,Title:query,PrimaryLocation:'Edinburgh',PrimaryLocationCountry:'GB'}))}]}):new Response('',{status:429,headers:{'Retry-After':'7200'}}));
+ const r=await scan(query,'UK',choose([],[ora],0),helpers,AbortSignal.timeout(3000),policy);
+ assert.equal(r.partial,1);assert.equal(r.rows.length,25);assert.equal(r.rateLimitedBoards,1);
+ assert.equal(r.boardOutcomes[0].reason,'http_429');
+ assert(policy.blocked('oracle',r.boardOutcomes[0].board));
+});
+
+test('rate-limited advert suppresses subsequent same-board details',async t=>{
+ const {createRatePolicy}=require('../lib/uk-discovery.cjs');let details=0;
+ stub(t,(url)=>url.endsWith('/jobs')?Response.json({total:5,jobPostings:Array.from({length:5},(_,i)=>({title:query,locationsText:'Derry',externalPath:'/job/Derry/Data-Analyst_JR'+i}))}): (details++,new Response('',{status:429})));
+ const r=await discover({query,links:[wd],ratePolicy:createRatePolicy()},helpers);
+ assert(details>=1&&details<=4);assert.equal(r.jobs.length,0);assert.equal(r.advertFailures.http_429,details);
+ assert.equal(r.advertCooldown,5-details);assert.equal(r.deferred,5-details);
+});
+
+test('cooldown state merge never shortens Retry-After or admits unknown providers',()=>{
+ const {mergeRateState}=require('../lib/uk-discovery.cjs');const now=100000, id='workday/example.wd1/external';
+ const result=mergeRateState({boards:{[id]:now+1000},providers:{workday:now+2000,bad:now+9999}},
+  {boards:{[id]:now+3000,'bad':now+5000},providers:{workday:now+10,oracle:now-1}},now);
+ assert.deepEqual(result,{boards:{[id]:now+3000},providers:{workday:now+2000}});
+});

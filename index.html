@@ -936,6 +936,7 @@ return {rankJob,additive,identity};})();
           (data.duplicates?' · '+data.duplicates+' duplicates skipped':'')+
           (data.registered?' · '+data.registered+' new employer boards found':'')+
           (data.failed?' · '+data.failed+' unavailable':'')+(data.partial?' · '+data.partial+' incomplete':'')+
+          (data.rateLimitedBoards?' · '+data.rateLimitedBoards+' rate-limited':'')+(data.cooldownBoards?' · '+data.cooldownBoards+' cooling down (retry later)':'')+
           (data.deferredBoards?' · '+data.deferredBoards+' boards not yet checked':'')+
           (data.deferred?' · '+data.deferred+' adverts deferred':'')+(data.unavailable?' · '+data.unavailable+' adverts unavailable':'');
         const remaining=data.remainingBoards||[];
