@@ -2199,8 +2199,11 @@ async function collectExtraEmployers(cache,base,previous){
   const fresh=new Map();
   const succeeded=[];
   const signal=AbortSignal.timeout(85000);
-  async function worker(){
-    for(let source;!signal.aborted&&(source=candidates.shift());){
+  // Let the browser index load alongside the original three workers.
+  const boards=candidates.filter(source=>source.name==='BT and NG Bailey rendered boards');
+  const regular=candidates.filter(source=>!boards.includes(source));
+  async function worker(queue){
+    for(let source;!signal.aborted&&(source=queue.shift());){
       try{
         const rows=await source.read(signal);
         const register=await registered;
@@ -2216,7 +2219,7 @@ async function collectExtraEmployers(cache,base,previous){
       }catch(error){console.warn('Additional employer source unavailable',source.name,error.message);}
     }
   }
-  await Promise.all(Array.from({length:3},worker));
+  await Promise.all([worker(boards),...Array.from({length:3},()=>worker(regular))]);
   const jobs=[...new Set(fresh.values())];
   if(jobs.length)await jobArchive.updateArchive(jobs);
   await Promise.allSettled(succeeded.map(key=>cache.set(key,Date.now(),{ttl:24*60*60})));
