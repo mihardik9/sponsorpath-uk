@@ -1,5 +1,6 @@
 const { applySnapshotLicences, hiringEmployer, legalName, licenceFor, registerIndex } = require('../lib/employer-licence.cjs');
 
+const amazonLicences = require('../lib/amazon-licences.cjs');
 const extraEmployers = require('../lib/extra-uk-employers.cjs');
 
 const REGISTER_PAGE = "https://www.gov.uk/government/publications/register-of-licensed-sponsors-workers";
@@ -1927,8 +1928,15 @@ async function completeAdvert(cache,key,url,feed){
   return advert;
 }
 
-async function verifiedAdvert(advert){
+async function verifiedAdvert(advert,url){
   const info={description:advert.description,...advertEvidence(advert.description)};
+  if(amazonLicences.reqId(url)){
+    const match=amazonLicences.exactLicence(url,await readAmazonLicences());
+    if(match){
+      const {observedAt,...licence}=match;
+      return {...info,...licence,possibleSponsorEntity:null};
+    }
+  }
   if(!advert.legalEmployer)return info;
   const register=await liveRegister();
   if(!register?.legalSponsors)return info;
@@ -1946,7 +1954,7 @@ async function readAdvert(key,res){
     const advert=await completeAdvert(cache,cacheKey,url,feed);
     if(!advert)return res.status(200).json({unavailable:true});
     res.setHeader('Cache-Control','private, max-age=120');
-    return res.status(200).json(await verifiedAdvert(advert));
+    return res.status(200).json(await verifiedAdvert(advert,url));
   }catch(error){
     if(error.code==='ADVERT_GONE')return res.status(410).json({closed:true});
     console.warn('Advert detail',error.message);
@@ -1964,7 +1972,7 @@ async function readSavedAdvert(key,res){
     const advert=await completeAdvert(getCache(),'uk-verified-archive-advert-'+key,job.applyUrl,job.feedText);
     if(!advert)return res.status(200).json({unavailable:true});
     res.setHeader('Cache-Control','private, max-age=120');
-    return res.status(200).json(await verifiedAdvert(advert));
+    return res.status(200).json(await verifiedAdvert(advert,job.applyUrl));
   }catch(error){
     if(error.code!=='ADVERT_GONE')throw error;
     waitUntil(jobArchive.updateArchive([],key).catch(()=>{}));
@@ -2053,9 +2061,9 @@ async function liveSearch(req,res){
     const data=await liveSearches.get(key);
     const {getCache,waitUntil}=await import('@vercel/functions');
     const cache=getCache();
-    const [archive,home]=await Promise.all([
+    const [archive,home,amazon]=await Promise.all([
       jobArchive.readArchive().catch(()=>({jobs:[]})),
-      readHomeSnapshot(cache)
+      readHomeSnapshot(cache),readAmazonLicences()
     ]);
     const savedIndex=jobArchive.indexJobs(archive.jobs);
     const homeIndex=jobArchive.indexJobs(home?.jobs||[]);
@@ -2064,7 +2072,8 @@ async function liveSearch(req,res){
     const searchKey=require('node:crypto').createHash('sha256')
       .update(JSON.stringify([query.toLowerCase().replace(/\s+/g,' '),scope])).digest('hex');
     const storedJobs=[];
-    const jobs=data.jobs.map(job=>{
+    const jobs=data.jobs.map(row=>{
+      const job=amazonLicences.apply(row,amazon);
       const {feedText,...publicJob}=job;
       const keys=jobArchive.jobKeys(job);
       const saved=keys.map(key=>savedIndex.get(key)).find(Boolean);
@@ -2093,9 +2102,10 @@ module.exports=async function handler(req,res){
     if(req.query?.savedAdvert!==undefined)return readSavedAdvert(String(req.query.savedAdvert),res);
     const {getCache,waitUntil}=await import('@vercel/functions');
     const cache=getCache();
-    const [previous,saved]=await Promise.all([
+    const [previous,saved,amazon]=await Promise.all([
       readHomeSnapshot(cache),
-      jobArchive.readArchive().catch(error=>{console.warn('Archive read failed',error.name);return {jobs:[]}})
+      jobArchive.readArchive().catch(error=>{console.warn('Archive read failed',error.name);return {jobs:[]}}),
+      readAmazonLicences()
     ]);
     let data=previous?{...previous,snapshot:'shared'}:null;
     if(!previous||due(previous.checkedAt)){
@@ -2105,6 +2115,7 @@ module.exports=async function handler(req,res){
     const recent=postingWindow();
     const jobs=combineSavedJobs((data?.jobs||[]).filter(j=>recent(j)&&jobArchive.isOpen(j)).map(j=>({...j})),saved);
     if(req.query?.warm==='1'){
+      waitUntil(Promise.resolve(refreshAmazonLicences(amazon)).catch(error=>console.warn('Amazon legal employer refresh failed',error.name)));
       waitUntil(refreshExtraEmployers(cache,data?.jobs||[],saved.jobs)
         .catch(error=>console.warn('Additional employer refresh failed',error.name)));
     }
@@ -2113,7 +2124,7 @@ module.exports=async function handler(req,res){
     }
     if(req.query?.warm==='1'&&data?.snapshot==='fallback')res.setHeader('X-UK-Refresh','fallback');
     res.setHeader('Cache-Control',req.query?.warm==='1'?'no-store':'s-maxage=45, stale-while-revalidate=120');
-    const payload={...data,jobs:normaliseBrowseJobs(jobs,data).map(withViewToken),savedJobCount:saved.jobs.length};
+    const payload={...data,jobs:normaliseBrowseJobs(jobs,data).map(job=>withViewToken(amazonLicences.apply(job,amazon))),savedJobCount:saved.jobs.length};
     res.setHeader('Vary','Accept-Encoding');
     if(/\bgzip\b/i.test(req.headers?.['accept-encoding']||'')){
       const body=gzipSync(JSON.stringify(payload),{level:4});
@@ -2127,6 +2138,21 @@ module.exports=async function handler(req,res){
     return res.status(503).json({error:'No recent vacancy snapshot available. Try again later.',jobs:[]});
   }
 };
+
+function readAmazonLicences(){
+  return jobArchive.readAmazonLicences().catch(()=>null);
+}
+
+let amazonRefresh;
+function refreshAmazonLicences(previous){
+  if(amazonRefresh)return amazonRefresh;
+  if(Date.now()-Date.parse(previous?.checkedAt)<amazonLicences.refreshInterval)return;
+  amazonRefresh=(async()=>{
+    const next=await amazonLicences.refresh(previous,await liveRegister());
+    if(next)await jobArchive.writeAmazonLicences(next);
+  })().finally(()=>{amazonRefresh=null});
+  return amazonRefresh;
+}
 
 function makeExtraVacancy(row,register,stamp){
   const title=clean(row.title);
@@ -2233,6 +2259,7 @@ function normaliseBrowseJobs(jobs,snapshot){
 }
 
 module.exports.readHomeSnapshot=readHomeSnapshot;
+module.exports.readAmazonLicences=readAmazonLicences;
 module.exports.normaliseBrowseJobs=normaliseBrowseJobs;
 module.exports.advertEvidence=advertEvidence;
 module.exports.makeExtraVacancy=makeExtraVacancy;

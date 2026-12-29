@@ -1,5 +1,6 @@
+const amazonLicences=require('../lib/amazon-licences.cjs');
 const { recentlyObserved }=require('../lib/extra-uk-employers.cjs');
-const { readHomeSnapshot, normaliseBrowseJobs, advertEvidence }=require('./jobs.js');
+const { readHomeSnapshot, readAmazonLicences, normaliseBrowseJobs, advertEvidence }=require('./jobs.js');
 const { archiveKey,isOpen,readArchive }=require('../lib/job-archive.cjs');
 const { parseViewToken,viewIdentity }=require('../lib/view-token.cjs');
 const { ROOT,render }=require('../lib/share-page.cjs');
@@ -16,12 +17,13 @@ function statusFor(job,record,closed,now=Date.now()){
 
 async function catalog(id,fresh=false){
   const { getCache }=await import('@vercel/functions');
-  const [home,saved]=await Promise.allSettled([readHomeSnapshot(getCache()),readArchive(fresh)]);
+  const [home,saved,amazon]=await Promise.allSettled([readHomeSnapshot(getCache()),readArchive(fresh),readAmazonLicences()]);
   const archived=saved.value?.jobs?.find(j=>viewIdentity(j)===id&&recentlyObserved(j));
   const local=home.value?.jobs?.find(j=>viewIdentity(j)===id);
   let job=local?{...local,archiveKey:archived?.archiveKey||archiveKey(local)}:archived;
   if(job){
     [job]=normaliseBrowseJobs([job],home.value);
+    job=amazonLicences.apply(job,amazon.value);
     if(archived?.feedText&&!local)Object.assign(job,advertEvidence(archived.feedText));
   }
   return {
