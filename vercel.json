@@ -36,6 +36,34 @@
     {
       "source": "/vacancies/:role",
       "destination": "/api/seo?view=directory&role=:role"
+    },
+    {
+      "source": "/vacancies/:role/:city",
+      "destination": "/api/seo?view=directory&role=:role&city=:city"
+    },
+    {
+      "source": "/locations",
+      "destination": "/api/seo?view=locations"
+    },
+    {
+      "source": "/locations/:city",
+      "destination": "/api/seo?view=locations&city=:city"
+    },
+    {
+      "source": "/employers",
+      "destination": "/api/seo?view=employers"
+    },
+    {
+      "source": "/employers/:employer",
+      "destination": "/api/seo?view=employers&employer=:employer"
+    },
+    {
+      "source": "/insights",
+      "destination": "/api/seo?view=insights"
+    },
+    {
+      "source": "/guides/visa-sponsorship",
+      "destination": "/api/seo?view=guide"
     }
   ]
 }

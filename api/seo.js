@@ -1,22 +1,36 @@
-const {readHomeSnapshot}=require('./jobs.js');
+const {readHomeSnapshot,readAmazonLicences,normaliseBrowseJobs}=require('./jobs.js');
 const {readArchive}=require('../lib/job-archive.cjs');
-const {catalogJobs,sitemap,directory,roles}=require('../lib/seo.cjs');
+const amazonLicences=require('../lib/amazon-licences.cjs');
+const {catalogJobs,sitemap}=require('../lib/seo.cjs');
+const {dataFor,extraPaths,pageFor,expandedRoles,cities}=require('../lib/seo-discovery.cjs');
 
 module.exports=async function seo(req,res){
   if(!['GET','HEAD'].includes(req.method)){
     res.setHeader('Allow','GET, HEAD');return res.status(405).end();
   }
-  const view=String(req.query?.view||''), role=String(req.query?.role||'');
-  if(view!=='sitemap'&&(view!=='directory'||(role&&!Object.hasOwn(roles,role)))){
-    res.setHeader('X-Robots-Tag','noindex');return res.status(404).end();
-  }
+  const view=String(req.query?.view||''),role=String(req.query?.role||''),city=String(req.query?.city||''),employer=String(req.query?.employer||'');
+  const valid=['sitemap','directory','locations','employers','insights','guide'].includes(view)&&
+    (!role||(view==='directory'&&Object.hasOwn(expandedRoles,role)))&&
+    (!city||(['locations','directory'].includes(view)&&Object.hasOwn(cities,city)))&&
+    (!employer||(view==='employers'&&/^[a-z0-9-]{1,64}-[a-f0-9]{10}$/.test(employer)))&&
+    !(view==='directory'&&city&&!role);
+  if(!valid){res.setHeader('X-Robots-Tag','noindex');return res.status(404).end();}
   try{
     const {getCache}=await import('@vercel/functions');
-    // Read only. No refresh, board discovery, archive write or external employer request.
+    // Read only. No refresh, discovery, external employer fetch or archive writes.
     const [home,saved]=await Promise.all([readHomeSnapshot(getCache()),readArchive()]);
     if(!home?.jobs?.length&&!saved?.jobs?.length)throw Error('Vacancy snapshot unavailable');
-    const jobs=catalogJobs(home,saved);
-    const body=view==='sitemap'?sitemap(jobs):directory(jobs,role);
+    let jobs=catalogJobs(home,saved);
+    // Use the same existing conservative legal-entity and Amazon enrichment as the public job feed,
+    // but never initiate refresh. Eligibility, vacancy identities and archive are unchanged.
+    if(view!=='sitemap'){
+      const amazon=await readAmazonLicences();
+      const normalized=normaliseBrowseJobs(jobs.map(x=>x.job),home);
+      jobs=jobs.map((x,i)=>({...x,job:amazonLicences.apply(normalized[i],amazon)}));
+    }
+    const data=dataFor(jobs);
+    const body=view==='sitemap'?sitemap(jobs,extraPaths(data)):pageFor(jobs,data,view,role,city,employer,home?.checkedAt);
+    if(body===null){res.setHeader('X-Robots-Tag','noindex');res.setHeader('Cache-Control','public, max-age=0, s-maxage=60');return res.status(404).end('No matching directory in the current snapshot.');}
     res.setHeader('Content-Type',view==='sitemap'?'application/xml; charset=utf-8':'text/html; charset=utf-8');
     res.setHeader('Cache-Control','public, max-age=0, s-maxage=300, stale-while-revalidate=300');
     if(process.env.VERCEL_ENV==='preview')res.setHeader('X-Robots-Tag','noindex');
