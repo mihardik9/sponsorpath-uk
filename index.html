@@ -266,17 +266,20 @@ html{overscroll-behavior-y:none}
   <div class="modal" id="cv-modal" role="dialog" aria-modal="true" aria-labelledby="cv-modal-title"><div class="modal-card"><h2 id="cv-modal-title">Use your CV for matching?</h2><p id="cv-modal-copy">Your CV will be read in this browser to compare its skills and experience with live job descriptions. It will not be uploaded, saved, or sent to employers.</p><p><strong>This comparison uses role titles, work examples and tools in available advert excerpts. It cannot verify eligibility or hiring chances.</strong></p><div class="modal-actions"><button class="secondary" id="cv-cancel" type="button">Cancel</button><button class="primary" id="cv-confirm" type="button">Analyse on this device</button></div></div></div>
   <section id="privacy-banner" class="privacy-banner" aria-labelledby="privacy-title" hidden>
     <h2 id="privacy-title" tabindex="-1">Your privacy choices</h2>
-    <p>Essential storage remembers this choice and jobs you bookmark. Optional job-view analytics counts browsers opening each vacancy. Optional Google Analytics measures visits and page views. You can choose either, both or neither.</p>
+    <p>Essential storage remembers this choice and jobs you bookmark. Optional job-view analytics counts browsers opening each vacancy. Google Analytics measures visits using optional cookies. Vercel measures page traffic without analytics cookies. Select any combination, or use essential storage only.</p>
+    <div class="privacy-choices">
+      <label><input type="checkbox" id="privacy-analytics"> Job-view analytics</label>
+      <label><input type="checkbox" id="privacy-google-only"> Google Analytics (optional cookies)</label>
+      <label><input type="checkbox" id="privacy-traffic"> Vercel traffic statistics (no analytics cookies)</label>
+    </div>
     <div class="privacy-actions">
       <button type="button" id="privacy-essential">Essential only</button>
-      <button type="button" id="privacy-analytics">Allow job views only</button>
-      <button type="button" id="privacy-google-only">Allow Google Analytics only</button>
-      <button type="button" id="privacy-all">Allow both analytics</button>
+      <button type="button" id="privacy-all">Save choices</button>
     </div>
     <p id="privacy-current" role="status"></p>
     <details>
       <summary>What we store</summary>
-      <p>With your permission, a random browser ID is used to count one view per vacancy. Public counts are totals. The ID expires after 180 days. Google Analytics is separate and optional; see our <a href="/analytics-privacy">analytics privacy notice</a>. Your CV, search terms and account details are not sent to Google Analytics. Change your choice at any time under Privacy.</p>
+      <p>With your permission, a random browser ID is used to count one view per vacancy. Public counts are totals. The ID expires after 180 days. Google Analytics and Vercel traffic statistics are separate and optional; see our <a href="/analytics-privacy">analytics privacy notice</a>. Your CV, search terms and account details are not sent to Google Analytics. Change your choice at any time under Privacy.</p>
     </details>
   </section>
   <script src="/analytics-consent.js"></script>

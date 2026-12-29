@@ -20,8 +20,13 @@
   function showSettings(focus = false) {
     const current = preference();
     const google = ga?.preference();
+    const traffic = ga?.trafficPreference?.();
+    document.getElementById('privacy-analytics').checked=current==='v1.analytics';
+    document.getElementById('privacy-google-only').checked=google==='allow';
+    document.getElementById('privacy-traffic').checked=traffic==='allow';
     display.textContent = (current === 'v1.analytics' ? 'Job-view analytics: allowed. ' : current === 'v1.essential' ? 'Job-view analytics: off. ' : '') +
-      (google === 'allow' ? 'Google Analytics: allowed.' : google === 'deny' ? 'Google Analytics: off.' : 'Google Analytics: not selected.');
+      (google === 'allow' ? 'Google Analytics: allowed. ' : google === 'deny' ? 'Google Analytics: off. ' : 'Google Analytics: not selected. ') +
+      (traffic === 'allow' ? 'Vercel statistics: allowed.' : traffic === 'deny' ? 'Vercel statistics: off.' : 'Vercel statistics: not selected.');
     banner.hidden = false;
     settings.setAttribute('aria-expanded', 'true');
     if (focus) banner.querySelector('h2').focus();
@@ -33,7 +38,7 @@
     if (banner.contains(document.activeElement)) settings.focus();
   }
 
-  function storePreference(analytics, google = false) {
+  function storePreference(analytics, google = false, traffic = false) {
     permissionVersion++;
     const value = analytics ? 'v1.analytics' : 'v1.essential';
     document.cookie = cookieName + '=' + value + '.' + Math.floor(Date.now()/1000) + '; Path=/; Secure; SameSite=Lax; Max-Age=15552000';
@@ -42,16 +47,15 @@
       queue = queue.then(() => fetch(endpoint, { method:'DELETE', credentials:'same-origin' })).catch(() => {});
     }
     ga?.setPreference(google);
+    ga?.setTrafficPreference?.(traffic);
     hideSettings();
   }
 
   settings.addEventListener('click', () => banner.hidden ? showSettings(true) : hideSettings());
   document.getElementById('privacy-essential').addEventListener('click', () => storePreference(false));
-  document.getElementById('privacy-analytics').addEventListener('click', () => storePreference(true));
-  document.getElementById('privacy-google-only').addEventListener('click', () => storePreference(false, true));
-  document.getElementById('privacy-all').addEventListener('click', () => storePreference(true, true));
+  document.getElementById('privacy-all').addEventListener('click', () => storePreference(document.getElementById('privacy-analytics').checked,document.getElementById('privacy-google-only').checked,document.getElementById('privacy-traffic').checked));
   banner.addEventListener('keydown', event => { if (event.key === 'Escape') hideSettings(); });
-  if (!preference() || !ga?.preference()) showSettings();
+  if (!preference() || !ga?.preference() || !ga?.trafficPreference?.()) showSettings();
 
   function publishCount(output, data) {
     if (!output.isConnected || !Number.isSafeInteger(data?.views) || data.views < 0) return;
