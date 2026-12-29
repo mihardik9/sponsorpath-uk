@@ -1042,12 +1042,15 @@ function refreshJobs(previous,cache){
   return inflight;
 }
 
+function validDiscoveryRecord(job){
+  return job.extraMethod!=='employer-discovery'||job.platform!=='Workday'||job.boardCountryVerified===true;
+}
 function combineSavedJobs(base,saved){
   const index=jobArchive.indexJobs(base);
   const now=Date.now(),uk=ukTime(now);
   for(const stored of saved.jobs){
     const {feedText,...job}=stored;
-    if(!jobArchive.isOpen(job,now,uk)||!extraEmployers.recentlyObserved(job,now))continue;
+    if(!validDiscoveryRecord(job)||!jobArchive.isOpen(job,now,uk)||!extraEmployers.recentlyObserved(job,now))continue;
     if(!job.evidenceSource)Object.assign(job,advertEvidence(feedText||''));
     const keys=jobArchive.jobKeys(job);
     const match=keys.map(key=>index.get(key)).find(Boolean);
@@ -2038,12 +2041,97 @@ async function queryPortalKit(query,location,part){
   return {jobs,raw:response.raw??response.jobs.length,sources:response.sources?.length??feeds.length,limited:response.failed?.length??feeds.filter(f=>!f.ok).length,
     failed:response.failed||feeds.filter(f=>!f.ok).map(f=>f.company),duplicates:response.duplicates||0,next:response.next??null,indexed:response.indexed||null,pending:response.pending?.length||0};
 }
+
+// Native UK discovery is independent of the normal direct and PortalKit responses.
+const activeDiscovery=new Map();
+async function discoverEmployers(query,location,links,background=false,boardIds=[]){
+  const discovery=require('../lib/uk-discovery.cjs');
+  const {getCache}=await import('@vercel/functions');
+  const cache=getCache();
+  const scope=process.env.VERCEL_ENV==='preview'?'preview':'live';
+  const key='uk-native-v4-'+scope+'-'+require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([query.toLowerCase(),location.toLowerCase(),links,background,boardIds])).digest('hex');
+  if(activeDiscovery.has(key))return activeDiscovery.get(key);
+  const task=(async()=>{
+    const hit=await cache.get(key).catch(()=>null);
+    if(hit&&background)return hit;
+    const [home,saved]=await Promise.all([readHomeSnapshot(cache),jobArchive.readArchive()]);
+    if(!home?.jobs||!saved?.jobs)throw Error('Feed unavailable');
+    const base=home.jobs,archive=saved.jobs.filter(validDiscoveryRecord);
+    if(hit){
+      const wanted=new Set(hit.urls);
+      return {...hit.stats,jobs:additionalSearchMatches(archive.filter(j=>wanted.has(j.applyUrl)&&jobArchive.isOpen(j)),[],query,location)};
+    }
+    const helpers={clean,inUk,jobSchema,liveRegister,makeExtraVacancy,
+      matches:(title,q)=>extraEmployers.roleWeight({title},q)>0};
+    // Share cooldowns between role and continuation requests; never share preview
+    // cooldown state with live production. Cache persistence is best effort.
+    const rateKey='uk-native-rate-v1-'+scope;
+    const ratePolicy=discovery.createRatePolicy(await cache.get(rateKey).catch(()=>null));
+    let result;
+    try{result=await discovery.discover({query,location,links,archive,base,background,boardIds,ratePolicy},helpers)}
+    finally{
+      if(ratePolicy.changed){
+        const latest=await cache.get(rateKey).catch(()=>null);
+        const state=discovery.mergeRateState(latest,ratePolicy.snapshot());
+        const until=Math.max(Date.now(),...Object.values(state.boards),...Object.values(state.providers));
+        await cache.set(rateKey,state,{ttl:Math.max(86400,Math.ceil((until-Date.now())/1000)+60)})
+          .catch(error=>console.warn('Native employer cooldown cache unavailable',error.name));
+      }
+    }
+    const {jobs,...stats}=result;
+    const known=jobArchive.indexJobs([...base,...archive.filter(j=>j.extraMethod!=='employer-discovery')]);
+    const accepted=[];
+    for(const job of jobs){
+      const keys=jobArchive.jobKeys(job);
+      if(keys.some(k=>known.has(k))){stats.duplicates++;continue}
+      accepted.push(job);
+      keys.forEach(k=>known.set(k,job));
+    }
+    if(accepted.length)await jobArchive.updateArchive(accepted);
+    const urls=accepted.map(j=>j.applyUrl);
+    await cache.set(key,{stats,urls},{ttl:background?19800:600}).catch(()=>{});
+    // Keep details short enough for runtime log limits; report even for a manual
+    // scan so a rate-limited board never disappears into an aggregate count.
+    console.info('UK employer discovery summary',JSON.stringify({query,background,boards:stats.boards,checked:stats.checked,failed:stats.failed,partial:stats.partial,deferredBoards:stats.deferredBoards,rateLimitedBoards:stats.rateLimitedBoards,cooldownBoards:stats.cooldownBoards,advertCooldown:stats.advertCooldown,advertFailures:stats.advertFailures,verified:urls.length}));
+    for(let i=0;i<stats.boardOutcomes.length;i+=5)
+      console.info('UK employer outcomes',JSON.stringify({query,background,offset:i,boards:stats.boardOutcomes.slice(i,i+5)}));
+    const persisted=background?[]:(await jobArchive.readArchive()).jobs.filter(j=>urls.includes(j.applyUrl));
+    return {...stats,jobs:background?[]:additionalSearchMatches(persisted,[],query,location)};
+  })();
+  activeDiscovery.set(key,task);
+  try{return await task}finally{activeDiscovery.delete(key)}
+}
+async function backgroundDiscovery(){
+  const {tracked}=require('../lib/uk-discovery.cjs');
+  const slot=Math.floor(Date.now()/21600000);
+  return discoverEmployers(tracked[slot%tracked.length],'United Kingdom',[],true);
+}
+async function employerSearch(req,res,query,location){
+  if(req.method!=='POST'||!/^application\/json\b/i.test(req.headers?.['content-type']||''))
+    return res.status(400).json({error:'Use a JSON search request.'});
+  const links=req.body.links??[],boardIds=req.body.boardIds??[];
+  const {parseBoard}=require('../lib/uk-discovery.cjs');
+  if(!Array.isArray(links)||links.length>25||links.some(link=>typeof link!=='string'||!parseBoard(link)))
+    return res.status(400).json({error:'Enter up to 25 public Workday, Oracle or iCIMS vacancy URLs.'});
+  if(!Array.isArray(boardIds)||boardIds.length>68||boardIds.some(id=>typeof id!=='string'||id.length>160||! /^(workday|oracle|icims)\/[a-z0-9.-]+\/[a-z0-9_-]+$/i.test(id)))
+    return res.status(400).json({error:'Invalid continuation. Start a new employer search.'});
+  try{
+    const result=await discoverEmployers(query,location,links,false,boardIds);
+    return res.status(200).json(result);
+  }catch(error){
+    console.warn('Native employer search unavailable',error.name);
+    return res.status(503).json({error:'Employer search unavailable. Your existing results are unchanged.'});
+  }
+}
+
 async function liveSearch(req,res){
   res.setHeader('Cache-Control','no-store');
   const query=typeof req.body?.query==='string'?req.body.query.trim():'';
   const location=(typeof req.body?.location==='string'?req.body.location.trim():'')||'United Kingdom';
   if(!query||query.length>250||location.length>150)return res.status(400).json({error:'Check search text and location.'});
   const part=req.body?.part;
+  if(part==='employers')return employerSearch(req,res,query,location);
   if(part==='supplement'){
     try{
       const archive=await jobArchive.readArchive();
@@ -2115,6 +2203,7 @@ module.exports=async function handler(req,res){
     const recent=postingWindow();
     const jobs=combineSavedJobs((data?.jobs||[]).filter(j=>recent(j)&&jobArchive.isOpen(j)).map(j=>({...j})),saved);
     if(req.query?.warm==='1'){
+      waitUntil(backgroundDiscovery().catch(error=>console.warn('UK discovery deferred',error.name)));
       waitUntil(Promise.resolve(refreshAmazonLicences(amazon)).catch(error=>console.warn('Amazon legal employer refresh failed',error.name)));
       waitUntil(refreshExtraEmployers(cache,data?.jobs||[],saved.jobs)
         .catch(error=>console.warn('Additional employer refresh failed',error.name)));
@@ -2229,7 +2318,7 @@ async function collectExtraEmployers(cache,base,previous){
 function additionalSearchMatches(archive,jobs,query,location,includeLocal=false){
   const index=jobArchive.indexJobs(jobs);
   return extraEmployers.directMatches(archive,query,location,{includeLocal}).flatMap(job=>{
-    if(!jobArchive.isOpen(job)||jobArchive.jobKeys(job).some(key=>index.has(key)))return [];
+    if(!validDiscoveryRecord(job)||!jobArchive.isOpen(job)||jobArchive.jobKeys(job).some(key=>index.has(key)))return [];
     const {feedText,...publicJob}=job;
     return [withViewToken({...publicJob,extraSearchMatch:true})];
   });
