@@ -1042,12 +1042,15 @@ function refreshJobs(previous,cache){
   return inflight;
 }
 
+function validDiscoveryRecord(job){
+  return job.extraMethod!=='employer-discovery'||job.platform!=='Workday'||job.boardCountryVerified===true;
+}
 function combineSavedJobs(base,saved){
   const index=jobArchive.indexJobs(base);
   const now=Date.now(),uk=ukTime(now);
   for(const stored of saved.jobs){
     const {feedText,...job}=stored;
-    if(!jobArchive.isOpen(job,now,uk)||!extraEmployers.recentlyObserved(job,now))continue;
+    if(!validDiscoveryRecord(job)||!jobArchive.isOpen(job,now,uk)||!extraEmployers.recentlyObserved(job,now))continue;
     if(!job.evidenceSource)Object.assign(job,advertEvidence(feedText||''));
     const keys=jobArchive.jobKeys(job);
     const match=keys.map(key=>index.get(key)).find(Boolean);
@@ -2046,7 +2049,7 @@ async function discoverEmployers(query,location,links,background=false){
   const {getCache}=await import('@vercel/functions');
   const cache=getCache();
   const scope=process.env.VERCEL_ENV==='preview'?'preview':'live';
-  const key='uk-native-v1-'+scope+'-'+require('node:crypto').createHash('sha256')
+  const key='uk-native-v2-'+scope+'-'+require('node:crypto').createHash('sha256')
     .update(JSON.stringify([query.toLowerCase(),location.toLowerCase(),links,background])).digest('hex');
   if(activeDiscovery.has(key))return activeDiscovery.get(key);
   const task=(async()=>{
@@ -2054,7 +2057,7 @@ async function discoverEmployers(query,location,links,background=false){
     if(hit&&background)return hit;
     const [home,saved]=await Promise.all([readHomeSnapshot(cache),jobArchive.readArchive()]);
     if(!home?.jobs||!saved?.jobs)throw Error('Feed unavailable');
-    const base=home.jobs,archive=saved.jobs;
+    const base=home.jobs,archive=saved.jobs.filter(validDiscoveryRecord);
     if(hit){
       const wanted=new Set(hit.urls);
       return {...hit.stats,jobs:additionalSearchMatches(archive.filter(j=>wanted.has(j.applyUrl)&&jobArchive.isOpen(j)),[],query,location)};
@@ -2295,7 +2298,7 @@ async function collectExtraEmployers(cache,base,previous){
 function additionalSearchMatches(archive,jobs,query,location,includeLocal=false){
   const index=jobArchive.indexJobs(jobs);
   return extraEmployers.directMatches(archive,query,location,{includeLocal}).flatMap(job=>{
-    if(!jobArchive.isOpen(job)||jobArchive.jobKeys(job).some(key=>index.has(key)))return [];
+    if(!validDiscoveryRecord(job)||!jobArchive.isOpen(job)||jobArchive.jobKeys(job).some(key=>index.has(key)))return [];
     const {feedText,...publicJob}=job;
     return [withViewToken({...publicJob,extraSearchMatch:true})];
   });

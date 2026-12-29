@@ -71,7 +71,7 @@ test('iCIMS next page, public detail and expiry checks',async t=>{
  assert.equal(pages,2);assert.equal(r.jobs.length,1);assert.equal(r.jobs[0].reqId,'771');
 });
 test('unknown dates stay unknown and existing legal evidence is preserved',async t=>{
- stub(t,url=>url.endsWith('/jobs')?Response.json({total:1,jobPostings:[{title:query,locationsText:'Derry',externalPath:'/job/Derry/Data-Analyst_JR100320',postedOn:'Posted Yesterday'}]}):Response.json({jobPostingInfo:{jobDescription:text,title:query,jobReqId:'JR100320'}}));
+ stub(t,url=>url.endsWith('/jobs')?Response.json({total:1,jobPostings:[{title:query,locationsText:'Derry',externalPath:'/job/Derry/Data-Analyst_JR100320',postedOn:'Posted Yesterday'}]}):Response.json({jobPostingInfo:{country:{alpha2Code:"GB"},jobDescription:text,title:query,jobReqId:'JR100320'}}));
  const r=await discover({query,links:[wd]},helpers);
  assert.equal(r.jobs.length,1);assert.equal(r.jobs[0].publishedAt,null);
  const original={...r.jobs[0],extraMethod:undefined,evidence:'no',sponsorEntity:'Prior employer'};
@@ -99,4 +99,21 @@ test('browser scripts remain valid after adding the optional employer search',()
  for(const [,s] of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g))new Function(s);
  assert(html.includes('id="board-search"'));
  assert(html.includes("batch('direct'),batch('supplement')"));
+});
+
+test('Workday country evidence distinguishes Cambridge UK from Massachusetts',()=>{
+ const {confirmedUK,foreignLocation}=require('../lib/uk-discovery.cjs');
+ for(const location of ['Cambridge, MA','Cambridge MA','Cambridge-MA','London, ON','Manchester, NH','London, United States']){
+   assert(foreignLocation(location));
+   assert.equal(confirmedUK({location,ukFacet:true},{}),false);
+ }
+ assert.equal(confirmedUK({location:'Cambridge'},{}),false);
+ assert.equal(confirmedUK({location:'Cambridge'},{country:{descriptor:'United States'}}),false);
+ assert.equal(confirmedUK({location:'Cambridge'},{country:{alpha2Code:'GB'}}),true);
+ assert.equal(confirmedUK({location:'Belfast, Northern Ireland'},{}),true);
+});
+test('the two US listings seen in preview cannot pass a board scan',async t=>{
+ stub(t,()=>Response.json({total:2,jobPostings:['Cambridge, MA','Cambridge MA'].map((locationsText,i)=>({locationsText,externalPath:'/job/Cambridge-MA/Role_R100'+i,title:query}))}));
+ const r=await scan(query,'UK',choose([],[wd],0),helpers,AbortSignal.timeout(1000));
+ assert.equal(r.checked,1);assert.equal(r.rows.length,0);
 });
