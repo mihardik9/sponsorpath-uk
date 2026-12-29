@@ -10,3 +10,5 @@ dl{margin:0}dt{font-size:13px;color:#425773;font-weight:700}dd{margin:0;overflow
 .sponsor dt:not(:first-child){margin-top:8px}blockquote{margin:10px 0 0;padding-left:9px;border-left:3px solid #9abbea;font-size:14px}
 .state{display:inline-flex;background:#e9eef7;border-radius:8px;padding:3px 9px;margin:0 0 10px;font-weight:700}.description{white-space:pre-line;overflow-wrap:anywhere}
 .related{display:inline-block;margin-top:12px;font-weight:700}a:focus-visible,button:focus-visible{outline:3px solid #2785e1;outline-offset:3px}
+
+.directory-list{padding-left:20px}.directory-list li{padding:12px 0;border-bottom:1px solid var(--line)}.directory-list a{font-weight:700;overflow-wrap:anywhere}.directory-list .company{font-size:14px}

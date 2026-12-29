@@ -4,6 +4,7 @@ const { readHomeSnapshot, readAmazonLicences, normaliseBrowseJobs, advertEvidenc
 const { archiveKey,isOpen,readArchive }=require('../lib/job-archive.cjs');
 const { parseViewToken,viewIdentity }=require('../lib/view-token.cjs');
 const { ROOT,render }=require('../lib/share-page.cjs');
+const {eligible}=require('../lib/seo.cjs');
 
 const ID=/^[A-Za-z0-9_-]{16}$/;
 const prefix=process.env.VERCEL_ENV==='preview'?'uk-shared-jobs-preview/':'uk-shared-jobs/';
@@ -92,11 +93,11 @@ module.exports=async function shareJob(req,res){
   }
   const id=String(req.query.id);
   try{
-    const [state,entry]=await Promise.all([catalog(id),readRecord(id)]);
-    const record=entry?.data;
+    const state=await catalog(id);
+    const record=state.job?null:(await readRecord(id))?.data;
     const status=statusFor(state.job,record,state.closed);
     const code=status==='missing'?(state.unavailable?503:404):200;
-    if(status!=='open')res.setHeader('X-Robots-Tag','noindex');
+    if(status!=='open'||!eligible(state.job)||process.env.VERCEL_ENV==='preview')res.setHeader('X-Robots-Tag','noindex');
     if(status==='closed')res.setHeader('Cache-Control','s-maxage=30');
     // Pages with deadlines are read again on each visit so a cached Apply link cannot outlive the deadline.
     if(status==='open'&&!state.job.closing&&!state.job.reviewUntil)res.setHeader('Cache-Control','s-maxage=30');
