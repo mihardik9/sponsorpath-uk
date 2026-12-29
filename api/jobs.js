@@ -2044,13 +2044,13 @@ async function queryPortalKit(query,location,part){
 
 // Native UK discovery is independent of the normal direct and PortalKit responses.
 const activeDiscovery=new Map();
-async function discoverEmployers(query,location,links,background=false){
+async function discoverEmployers(query,location,links,background=false,boardIds=[]){
   const discovery=require('../lib/uk-discovery.cjs');
   const {getCache}=await import('@vercel/functions');
   const cache=getCache();
   const scope=process.env.VERCEL_ENV==='preview'?'preview':'live';
-  const key='uk-native-v2-'+scope+'-'+require('node:crypto').createHash('sha256')
-    .update(JSON.stringify([query.toLowerCase(),location.toLowerCase(),links,background])).digest('hex');
+  const key='uk-native-v3-'+scope+'-'+require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([query.toLowerCase(),location.toLowerCase(),links,background,boardIds])).digest('hex');
   if(activeDiscovery.has(key))return activeDiscovery.get(key);
   const task=(async()=>{
     const hit=await cache.get(key).catch(()=>null);
@@ -2064,7 +2064,7 @@ async function discoverEmployers(query,location,links,background=false){
     }
     const helpers={clean,inUk,jobSchema,liveRegister,makeExtraVacancy,
       matches:(title,q)=>extraEmployers.roleWeight({title},q)>0};
-    const result=await discovery.discover({query,location,links,archive,base,background},helpers);
+    const result=await discovery.discover({query,location,links,archive,base,background,boardIds},helpers);
     const {jobs,...stats}=result;
     const known=jobArchive.indexJobs([...base,...archive.filter(j=>j.extraMethod!=='employer-discovery')]);
     const accepted=[];
@@ -2077,7 +2077,7 @@ async function discoverEmployers(query,location,links,background=false){
     if(accepted.length)await jobArchive.updateArchive(accepted);
     const urls=accepted.map(j=>j.applyUrl);
     await cache.set(key,{stats,urls},{ttl:background?19800:600}).catch(()=>{});
-    if(background)console.info('UK employer discovery',query,stats.checked,'boards',stats.failed,'failed',urls.length,'verified');
+    if(background)console.info('UK employer discovery',JSON.stringify({query,checked:stats.checked,failed:stats.failed,partial:stats.partial,deferredBoards:stats.deferredBoards,verified:urls.length,outcomes:stats.boardOutcomes}));
     const persisted=background?[]:(await jobArchive.readArchive()).jobs.filter(j=>urls.includes(j.applyUrl));
     return {...stats,jobs:background?[]:additionalSearchMatches(persisted,[],query,location)};
   })();
@@ -2092,12 +2092,14 @@ async function backgroundDiscovery(){
 async function employerSearch(req,res,query,location){
   if(req.method!=='POST'||!/^application\/json\b/i.test(req.headers?.['content-type']||''))
     return res.status(400).json({error:'Use a JSON search request.'});
-  const links=req.body.links??[];
+  const links=req.body.links??[],boardIds=req.body.boardIds??[];
   const {parseBoard}=require('../lib/uk-discovery.cjs');
   if(!Array.isArray(links)||links.length>25||links.some(link=>typeof link!=='string'||!parseBoard(link)))
     return res.status(400).json({error:'Enter up to 25 public Workday, Oracle or iCIMS vacancy URLs.'});
+  if(!Array.isArray(boardIds)||boardIds.length>68||boardIds.some(id=>typeof id!=='string'||id.length>160||! /^(workday|oracle|icims)\/[a-z0-9.-]+\/[a-z0-9_-]+$/i.test(id)))
+    return res.status(400).json({error:'Invalid continuation. Start a new employer search.'});
   try{
-    const result=await discoverEmployers(query,location,links);
+    const result=await discoverEmployers(query,location,links,false,boardIds);
     return res.status(200).json(result);
   }catch(error){
     console.warn('Native employer search unavailable',error.name);

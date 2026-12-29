@@ -117,3 +117,77 @@ test('the two US listings seen in preview cannot pass a board scan',async t=>{
  const r=await scan(query,'UK',choose([],[wd],0),helpers,AbortSignal.timeout(1000));
  assert.equal(r.checked,1);assert.equal(r.rows.length,0);
 });
+
+test('source outcomes distinguish rate limit, access denial, invalid payload, timeout and verified empty',async t=>{
+ const chosen=choose([],[],0).filter(b=>b.kind==='workday').slice(0,5);
+ const byHost=new Map(chosen.map((b,i)=>[b.tenant+'.myworkdayjobs.com',i]));
+ stub(t,url=>{
+  const i=byHost.get(new URL(url).hostname);
+  if(i===0)return new Response('',{status:429});
+  if(i===1)return new Response('',{status:403});
+  if(i===2)return Response.json({message:'not a board'});
+  if(i===3)throw new DOMException('request timed out','TimeoutError');
+  return Response.json({total:0,jobPostings:[]});
+ });
+ const r=await scan(query,'UK',chosen,helpers,AbortSignal.timeout(3000));
+ assert.equal(r.checked,1);assert.equal(r.failed,4);assert.equal(r.deferredBoards,0);
+ assert.deepEqual(r.boardOutcomes.map(x=>x.reason),['http_429','http_403','unsupported_response','timeout',undefined]);
+ assert.equal(r.boardOutcomes[4].status,'empty');
+});
+
+test('global deadline distinguishes unstarted work from source failure',async t=>{
+ const chosen=choose([],[],0).filter(b=>b.kind==='workday').slice(0,4);
+ const controller=new AbortController();
+ stub(t,()=>{controller.abort();throw new DOMException('scan deadline','AbortError')});
+ const r=await scan(query,'UK',chosen,helpers,controller.signal);
+ assert.equal(r.failed,0);assert.equal(r.checked,0);assert.equal(r.deferredBoards,4);
+ assert(r.boardOutcomes.every(b=>b.status==='deferred'));
+ assert(r.boardOutcomes.some(b=>b.reason==='scan_deadline'));
+ assert(r.boardOutcomes.some(b=>b.reason==='not_started'));
+});
+
+test('valid first Oracle page followed by malformed page is incomplete, not empty',async t=>{
+ let pages=0;
+ stub(t,()=>++pages===1?Response.json({items:[{TotalJobsCount:50,requisitionList:Array.from({length:25},(_,i)=>({Id:i+1,Title:query,PrimaryLocation:'Edinburgh',PrimaryLocationCountry:'GB'}))}]}):Response.json({items:[{}]}));
+ const r=await scan(query,'UK',choose([],[ora],0),helpers,AbortSignal.timeout(3000));
+ assert.equal(r.checked,1);assert.equal(r.partial,1);assert.equal(r.failed,0);assert.equal(r.rows.length,25);
+ assert.equal(r.boardOutcomes[0].reason,'unsupported_response');
+});
+
+test('Oracle requires country evidence instead of ambiguous city alone',async t=>{
+ stub(t,()=>Response.json({items:[{TotalJobsCount:3,requisitionList:[
+  {Id:1,Title:query,PrimaryLocation:'Cambridge'},
+  {Id:2,Title:query,PrimaryLocation:'Cambridge, MA',PrimaryLocationCountry:'US'},
+  {Id:3,Title:query,PrimaryLocation:'Cambridge, United Kingdom'}
+ ]}]}));
+ const r=await scan(query,'UK',choose([],[ora],0),helpers,AbortSignal.timeout(3000));
+ assert.equal(r.rows.length,1);assert.match(r.rows[0].applyUrl,/\/3$/);
+});
+
+test('iCIMS continues through page with no matching UK rows',async t=>{
+ let pages=0;
+ stub(t,()=>new Response(++pages===1?'<div class="iCIMS_JobsTable_Job"><a href="/jobs/1/other/job">Other</a><div>US-Boston</div></div>Next page':'<div class="iCIMS_JobsTable_Job"><a href="/jobs/2/data-analyst/job">Data Analyst</a><div>UK-London</div></div>'));
+ const r=await scan(query,'UK',choose([],[ic],0),helpers,AbortSignal.timeout(3000));
+ assert.equal(pages,2);assert.equal(r.rows.length,1);
+});
+
+test('continuation selects only approved outstanding boards including learned boards',()=>{
+ const learned={employer:'Example',applyUrl:ora.replace('fa-evxn-saasfaukgovprod1','example')};
+ const x=choose([learned],[],0);
+ const b=x.find(b=>b.name==='Example');
+ const id=[b.kind,b.tenant,b.site].join('/').toLowerCase();
+ assert.equal(choose([learned],[],99,[id]).length,1);
+ assert.equal(choose([learned],[],99,['oracle/unknown.fa/cx_1']).length,0);
+ assert.notDeepEqual(choose([],[],0),choose([],[],4));
+});
+
+test('advert verification uses consistent public reader headers and classifies failure',async t=>{
+ stub(t,(url,opts)=>{
+  if(url.endsWith('/jobs'))return Response.json({total:1,jobPostings:[{title:query,locationsText:'Derry',externalPath:'/job/Derry/Data-Analyst_JR100320'}]});
+  assert.equal(opts.headers.Accept,'application/json');
+  assert.equal(opts.headers['User-Agent'],'SponsorPath UK public vacancy reader');
+  return new Response('',{status:429});
+ });
+ const r=await discover({query,links:[wd]},helpers);
+ assert.equal(r.jobs.length,0);assert.equal(r.unavailable,1);assert.equal(r.advertFailures.http_429,1);
+});

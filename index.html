@@ -185,7 +185,8 @@ html{overscroll-behavior-y:none}
 #board-google a{color:#07568f;text-decoration:underline}
 #board-links{display:block;width:100%;max-width:100%;resize:vertical;padding:8px;line-height:1.4;font:inherit;background:white;border:1px solid #9aafc1;border-radius:5px;margin:4px 0 6px}
 #board-status{display:block;margin-top:6px}
-#board-search:disabled{opacity:.65;cursor:wait}
+#board-search:disabled,#board-continue:disabled{opacity:.65;cursor:wait}
+#board-continue[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -240,6 +241,7 @@ html{overscroll-behavior-y:none}
     <textarea id="board-links" rows="2" maxlength="16000" placeholder="Paste public job links, one per line"></textarea>
     <p>With links, only those employer boards are checked. Verified matches can appear in the public feed.</p>
     <button id="board-search" type="button" class="primary">Search employer boards</button>
+    <button id="board-continue" type="button" class="primary" hidden>Check remaining boards</button>
     <span id="board-status" role="status"></span>
   </div>
 </details>
@@ -903,17 +905,25 @@ return {rankJob,additive,identity};})();
     }
     $('employer-tools').addEventListener('toggle',boardQueries);
     for(const id of ['query','location'])$(id).addEventListener('input',boardQueries);
-    $('board-search').onclick=async()=>{
+    let employerContinuation=null;
+    const clearEmployerContinuation=()=>{employerContinuation=null;$('board-continue').hidden=true};
+    for(const id of ['query','location','board-links'])$(id).addEventListener('input',()=>{
+      clearEmployerContinuation();
+      if(employerRequest){employerRequest.abort();employerRequest=null;$('board-search').disabled=false;$('board-continue').disabled=false;$('board-status').textContent=''}
+    });
+    const runEmployerSearch=async(continuing=false)=>{
       const query=$('query').value.trim(),location=$('location').value.trim();
       const links=$('board-links').value.split(/\s+/).filter(Boolean);
       const status=$('board-status'),button=$('board-search');
       if(!query){status.textContent='Enter a role in the main search box first.';$('query').focus();return}
       if(links.length>25){status.textContent='Use up to 25 links at a time.';return}
+      const boardIds=continuing?employerContinuation?.boardIds||[]:[];
+      if(!continuing)clearEmployerContinuation();
       const task=employerRequest=new AbortController();
-      button.disabled=true;status.textContent='Checking official employer boards…';
+      button.disabled=true;$('board-continue').disabled=true;status.textContent='Checking official employer boards…';
       try{
         const r=await fetch('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({query,location,part:'employers',links}),
+          body:JSON.stringify({query,location,part:'employers',links,boardIds}),
           signal:AbortSignal.any([task.signal,AbortSignal.timeout(65000)])});
         const data=await r.json();
         if(task!==employerRequest)return;
@@ -926,13 +936,19 @@ return {rankJob,additive,identity};})();
           (data.duplicates?' · '+data.duplicates+' duplicates skipped':'')+
           (data.registered?' · '+data.registered+' new employer boards found':'')+
           (data.failed?' · '+data.failed+' unavailable':'')+(data.partial?' · '+data.partial+' incomplete':'')+
+          (data.deferredBoards?' · '+data.deferredBoards+' boards not yet checked':'')+
           (data.deferred?' · '+data.deferred+' adverts deferred':'')+(data.unavailable?' · '+data.unavailable+' adverts unavailable':'');
+        const remaining=data.remainingBoards||[];
+        if(remaining.length&&(!continuing||remaining.length<boardIds.length)){employerContinuation={boardIds:remaining};$('board-continue').hidden=false}
+        else clearEmployerContinuation();
       }catch{if(task===employerRequest)status.textContent='Could not finish this search. Existing results are still available.'}
-      finally{if(task===employerRequest){button.disabled=false;employerRequest=null}}
+      finally{if(task===employerRequest){button.disabled=false;$('board-continue').disabled=false;employerRequest=null}}
     };
+    $('board-search').onclick=()=>runEmployerSearch();
+    $('board-continue').onclick=()=>runEmployerSearch(true);
 
     function resetSearch(){
-      employerRequest?.abort();employerRequest=null;$('board-search').disabled=false;$('board-status').textContent='';
+      employerRequest?.abort();employerRequest=null;$('board-search').disabled=false;$('board-continue').disabled=false;clearEmployerContinuation();$('board-status').textContent='';
       activeSearchKey='';
       expansionTask?.abort();expansionTask=null;expansion=[];stopExtra.hidden=true;
       pending?.abort();pending=null;
