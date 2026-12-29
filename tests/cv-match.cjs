@@ -53,3 +53,13 @@ test('dashboarding and alternative qualifications from real vacancy wording',()=
  assert(match.score>=85);
  assert(!match.detail.includes('Check qualifications'));
 });
+
+test('senior and principal openings do not outrank equivalent regular roles for three years of experience',()=>{
+ const profile='Software Engineer, 3 years experience. Developed web applications using React. Wrote unit tests.';
+ const text='Develop web applications and unit tests. React required.';
+ const score=title=>fit(text,title,profile).score;
+ assert(score('Principal Frontend Developer - React')<=39);
+ assert(score('Senior Frontend Developer - React')<=54);
+ assert(score('Frontend Developer - React')>score('Senior Frontend Developer - React'));
+ assert(score('Frontend Developer - React')<100);
+});

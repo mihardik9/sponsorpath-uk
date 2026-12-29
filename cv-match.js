@@ -25,6 +25,7 @@ const month=s=>s?['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','n
 const yearsPattern=/\b(\d{1,2})(?:\s*(?:-|to)\s*\d+)?\+?\s*(?:years?|yrs?)\b/ig;
 function candidate(raw,now=new Date()){
  const text=clean(raw).slice(0,150000),cv=cvProfile(text);
+ cv.lead=/\b(?:principal|staff|lead|head of|director|architect)\s+(?:of |[\w-]+ ){0,3}(?:engineer|developer|analyst|architect|engineering)\b/i.test(text);
  cv.domains=tags(text,domains);cv.credentials=tags(text,credentials);
  cv.proven=new Set();cv.ranges=[];cv.stated=[];
  const today=now.getFullYear()*12+now.getMonth()+1;
@@ -64,7 +65,8 @@ function vacancy(job){
  const text=clean(job.description).slice(0,24000),title=job.title||'',p=cvProfile(text,title);
  p.domains=tags(text,domains);p.credentials=tags(sentences(text).filter(x=>!optional.test(x)&&!/equivalent (?:practical )?experience|degree and\/or experience|no degree required/i.test(x)).join(' '),credentials);
  p.must=[];p.extra=[];p.core=[];p.min=null;
- p.senior=p.senior||job.level==='Senior title';
+ p.lead=/\b(?:principal|staff|director|head of|lead|vice president|vp|architect)\b/i.test(title);
+ p.senior=p.senior||p.lead||job.level==='Senior title';
  p.short=text.trim().length<50;
  if(/\b(?:graduate|apprentice|entry.level|trainee)\b/i.test(title))p.junior=true;
  let mode='';
@@ -100,10 +102,11 @@ function compare(cv,p){
  const tools=[...p.must,...p.core],missing=p.must.filter(t=>!value(t));
  const fits=years!==null&&p.min!==null?years>=p.min:null;
  const shortfall=fits===false?p.min-years:0;
- const level=p.senior&&!cv.senior&&(years===null||years<3);
+ const leadershipGap=p.lead&&!cv.lead;
+ const level=leadershipGap||(p.senior&&!cv.senior&&(years===null||years<5));
  const reason=[],checks=[];
  if(p.short)checks.push('Short advert');
- if(same)reason.push(p.roles.find(r=>cv.roles.includes(r)));
+ if(same)reason.push('Role: '+p.roles.find(r=>cv.roles.includes(r)));
  let total=0,weight=0;
  function add(w,v){total+=w*v;weight+=w}
  if(p.roles.length)add(10,same?1:0);
@@ -118,7 +121,7 @@ function compare(cv,p){
  if(demonstrated.length)reason.push('Used '+demonstrated.slice(0,3).join(', '));
  if(missing.length)checks.push('Required, not found in CV: '+missing.slice(0,4).join(', '));
  if(p.min!==null)(fits?reason:checks).push((years===null?'Experience unclear':years+(years===1?' yr relevant':' yrs relevant'))+' / '+p.min+' requested');
- if(level)checks.push('Check seniority');
+ if(level)checks.push(leadershipGap?'Leadership level not demonstrated':'Check seniority');
  if(different)checks.push('Different role family');
  if(!same&&!different)checks.push('Role alignment unclear');
  if(!work.length&&p.work.length)checks.push('Duties not demonstrated');
@@ -139,7 +142,10 @@ function compare(cv,p){
  if(same&&!work.length&&demonstrated.length===1&&!p.work.length&&fits===null)score=Math.min(score,54);
  if(missing.length)score=Math.min(score,missing.length>1?39:54);
  if(shortfall>0)score=Math.min(score,shortfall>=3?29:shortfall>=2?49:69);
- if(level)score=Math.min(score,54);
+ if(level)score=Math.min(score,leadershipGap?39:54);
+ // Do not present a perfect fit based on a partial advert or a single shared task.
+ if(p.min===null&&p.work.length<2)score=Math.min(score,demonstrated.length?79:69);
+ if(p.min===null||!p.must.length)score=Math.min(score,89);
  if(p.senior&&years!==null&&years<2)score=Math.min(score,39);
  if(!work.length&&!demonstrated.length&&!same)score=Math.min(score,24);
  if(!work.length)score=Math.min(score,demonstrated.length?64:39);
