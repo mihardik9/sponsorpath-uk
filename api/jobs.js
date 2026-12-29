@@ -2038,12 +2038,77 @@ async function queryPortalKit(query,location,part){
   return {jobs,raw:response.raw??response.jobs.length,sources:response.sources?.length??feeds.length,limited:response.failed?.length??feeds.filter(f=>!f.ok).length,
     failed:response.failed||feeds.filter(f=>!f.ok).map(f=>f.company),duplicates:response.duplicates||0,next:response.next??null,indexed:response.indexed||null,pending:response.pending?.length||0};
 }
+
+// Native UK discovery is independent of the normal direct and PortalKit responses.
+const activeDiscovery=new Map();
+async function discoverEmployers(query,location,links,background=false){
+  const discovery=require('../lib/uk-discovery.cjs');
+  const {getCache}=await import('@vercel/functions');
+  const cache=getCache();
+  const scope=process.env.VERCEL_ENV==='preview'?'preview':'live';
+  const key='uk-native-v1-'+scope+'-'+require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([query.toLowerCase(),location.toLowerCase(),links,background])).digest('hex');
+  if(activeDiscovery.has(key))return activeDiscovery.get(key);
+  const task=(async()=>{
+    const hit=await cache.get(key).catch(()=>null);
+    if(hit&&background)return hit;
+    const [home,saved]=await Promise.all([readHomeSnapshot(cache),jobArchive.readArchive()]);
+    if(!home?.jobs||!saved?.jobs)throw Error('Feed unavailable');
+    const base=home.jobs,archive=saved.jobs;
+    if(hit){
+      const wanted=new Set(hit.urls);
+      return {...hit.stats,jobs:additionalSearchMatches(archive.filter(j=>wanted.has(j.applyUrl)&&jobArchive.isOpen(j)),[],query,location)};
+    }
+    const helpers={clean,inUk,jobSchema,liveRegister,makeExtraVacancy,
+      matches:(title,q)=>extraEmployers.roleWeight({title},q)>0};
+    const result=await discovery.discover({query,location,links,archive,base,background},helpers);
+    const {jobs,...stats}=result;
+    const known=jobArchive.indexJobs([...base,...archive.filter(j=>j.extraMethod!=='employer-discovery')]);
+    const accepted=[];
+    for(const job of jobs){
+      const keys=jobArchive.jobKeys(job);
+      if(keys.some(k=>known.has(k))){stats.duplicates++;continue}
+      accepted.push(job);
+      keys.forEach(k=>known.set(k,job));
+    }
+    if(accepted.length)await jobArchive.updateArchive(accepted);
+    const urls=accepted.map(j=>j.applyUrl);
+    await cache.set(key,{stats,urls},{ttl:background?19800:600}).catch(()=>{});
+    if(background)console.info('UK employer discovery',query,stats.checked,'boards',stats.failed,'failed',urls.length,'verified');
+    const persisted=background?[]:(await jobArchive.readArchive()).jobs.filter(j=>urls.includes(j.applyUrl));
+    return {...stats,jobs:background?[]:additionalSearchMatches(persisted,[],query,location)};
+  })();
+  activeDiscovery.set(key,task);
+  try{return await task}finally{activeDiscovery.delete(key)}
+}
+async function backgroundDiscovery(){
+  const {tracked}=require('../lib/uk-discovery.cjs');
+  const slot=Math.floor(Date.now()/21600000);
+  return discoverEmployers(tracked[slot%tracked.length],'United Kingdom',[],true);
+}
+async function employerSearch(req,res,query,location){
+  if(req.method!=='POST'||!/^application\/json\b/i.test(req.headers?.['content-type']||''))
+    return res.status(400).json({error:'Use a JSON search request.'});
+  const links=req.body.links??[];
+  const {parseBoard}=require('../lib/uk-discovery.cjs');
+  if(!Array.isArray(links)||links.length>25||links.some(link=>typeof link!=='string'||!parseBoard(link)))
+    return res.status(400).json({error:'Enter up to 25 public Workday, Oracle or iCIMS vacancy URLs.'});
+  try{
+    const result=await discoverEmployers(query,location,links);
+    return res.status(200).json(result);
+  }catch(error){
+    console.warn('Native employer search unavailable',error.name);
+    return res.status(503).json({error:'Employer search unavailable. Your existing results are unchanged.'});
+  }
+}
+
 async function liveSearch(req,res){
   res.setHeader('Cache-Control','no-store');
   const query=typeof req.body?.query==='string'?req.body.query.trim():'';
   const location=(typeof req.body?.location==='string'?req.body.location.trim():'')||'United Kingdom';
   if(!query||query.length>250||location.length>150)return res.status(400).json({error:'Check search text and location.'});
   const part=req.body?.part;
+  if(part==='employers')return employerSearch(req,res,query,location);
   if(part==='supplement'){
     try{
       const archive=await jobArchive.readArchive();
@@ -2115,6 +2180,7 @@ module.exports=async function handler(req,res){
     const recent=postingWindow();
     const jobs=combineSavedJobs((data?.jobs||[]).filter(j=>recent(j)&&jobArchive.isOpen(j)).map(j=>({...j})),saved);
     if(req.query?.warm==='1'){
+      waitUntil(backgroundDiscovery().catch(error=>console.warn('UK discovery deferred',error.name)));
       waitUntil(Promise.resolve(refreshAmazonLicences(amazon)).catch(error=>console.warn('Amazon legal employer refresh failed',error.name)));
       waitUntil(refreshExtraEmployers(cache,data?.jobs||[],saved.jobs)
         .catch(error=>console.warn('Additional employer refresh failed',error.name)));
