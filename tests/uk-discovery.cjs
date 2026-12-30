@@ -260,3 +260,59 @@ test('cooldown state merge never shortens Retry-After or admits unknown provider
   {boards:{[id]:now+3000,'bad':now+5000},providers:{workday:now+10,oracle:now-1}},now);
  assert.deepEqual(result,{boards:{[id]:now+3000},providers:{workday:now+2000}});
 });
+
+test('each daily role reaches all supplemental boards in a week and preserves default coverage',()=>{
+  const extras=require('../lib/rotation.json');
+  const key=b=>[b.kind,b.tenant,b.site].join('/').toLowerCase();
+  for(let role=0;role<4;role++){
+    const reached=new Set();
+    for(let day=0;day<7;day++){
+      const selected=choose([],[],day*4+role,[],true);
+      assert.equal(selected.length,64);
+      assert.equal(new Set(selected.map(key)).size,64);
+      for(const b of selected)if(b.unverified)reached.add(key(b));
+    }
+    assert.deepEqual(reached,new Set(extras.map(key)));
+  }
+});
+test('unfinished board is first even outside its rotation and unknown IDs are ignored',()=>{
+  const b=require('../lib/rotation.json')[20];
+  const id=[b.kind,b.tenant,b.site].join('/').toLowerCase();
+  const chosen=choose([],[],0,[],true,['workday/unknown.wd1/external',id]);
+  assert.equal(chosen.length,65);
+  assert.equal(chosen[0].name,b.name);
+  assert.equal(chosen[0].unverified,true);
+});
+test('503 respects Retry-After for this board only and expires',()=>{
+  let now=Date.now();
+  const policy=require('../lib/uk-discovery.cjs').createRatePolicy({},()=>now);
+  const id='icims/careers-test/jobs';
+  policy.limited('icims',id,{httpStatus:503,retryAt:now+1800000});
+  assert.equal(policy.blocked('icims',id).retryAt,now+1800000);
+  assert.equal(policy.blocked('icims','icims/another/jobs'),null);
+  now+=1800001;
+  assert.equal(policy.blocked('icims',id),null);
+});
+
+test('cooldown backlog precedes recent transient failures without retrying denials',()=>{
+ const {retryQueue}=require('../lib/uk-discovery.cjs');
+ const q=retryQueue([{board:'a',status:'failed',reason:'http_429'},{board:'b',status:'cooldown'},{board:'c',status:'deferred'},{board:'d',status:'failed',reason:'http_403'}]);
+ assert.deepEqual(q,['b','c','a']);
+ const ids=choose([],[],0).slice(1,3).map(b=>[b.kind,b.tenant,b.site].join('/').toLowerCase()).reverse();
+ assert.deepEqual(choose([],[],0,[],true,ids).slice(0,2).map(b=>[b.kind,b.tenant,b.site].join('/').toLowerCase()),ids);
+});
+test('regular Workday coverage per role across four days with other providers intact',()=>{
+  const {cycleBoards}=require('../lib/uk-discovery.cjs');
+  const wd=b=>b.kind==='workday';
+  for(let role=0;role<4;role++){
+    const seen=new Set();
+    for(let day=0;day<4;day++){
+      const all=choose([],[],day*4+role);
+      const batch=cycleBoards(all,day+role);
+      assert.deepEqual(batch.filter(b=>!wd(b)),all.filter(b=>!wd(b)));
+      assert.ok(batch.filter(wd).length<=Math.ceil(all.filter(wd).length/4));
+      batch.filter(wd).forEach(b=>seen.add(b.name));
+    }
+    assert.deepEqual(seen,new Set(choose([],[],0).filter(wd).map(b=>b.name)));
+  }
+});
