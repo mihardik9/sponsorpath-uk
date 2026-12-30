@@ -383,3 +383,9 @@ test('iCIMS recognises explicit no matching positions response',async t=>{
  const result=await scan(query,'United Kingdom',[parseBoard(ic)],helpers,AbortSignal.timeout(2000));
  assert.equal(result.boardOutcomes[0].status,'empty');
 });
+test('busy iCIMS connection retries once',async t=>{
+ let calls=0;const old=global.fetch;t.after(()=>global.fetch=old);
+ global.fetch=async()=>{if(!calls++)throw new TypeError('fetch failed',{cause:{code:'EBUSY'}});return new Response('No jobs found')};
+ const result=await scan('Data Analyst','United Kingdom',[parseBoard('https://careers-rws.icims.com/jobs/771/data-analyst/job')],{},AbortSignal.timeout(4000));
+ assert.equal(calls,2);assert.equal(result.failed,0);
+});
