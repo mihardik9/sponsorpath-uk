@@ -268,8 +268,8 @@ test('each daily role reaches all supplemental boards in a week and preserves de
     const reached=new Set();
     for(let day=0;day<7;day++){
       const selected=choose([],[],day*4+role,[],true);
-      assert.equal(selected.length,64);
-      assert.equal(new Set(selected.map(key)).size,64);
+      assert.equal(selected.length,70);
+      assert.equal(new Set(selected.map(key)).size,70);
       for(const b of selected)if(b.unverified)reached.add(key(b));
     }
     assert.deepEqual(reached,new Set(extras.map(key)));
@@ -279,7 +279,7 @@ test('unfinished board is first even outside its rotation and unknown IDs are ig
   const b=require('../lib/rotation.json')[20];
   const id=[b.kind,b.tenant,b.site].join('/').toLowerCase();
   const chosen=choose([],[],0,[],true,['workday/unknown.wd1/external',id]);
-  assert.equal(chosen.length,65);
+  assert.equal(chosen.length,71);
   assert.equal(chosen[0].name,b.name);
   assert.equal(chosen[0].unverified,true);
 });
@@ -388,4 +388,32 @@ test('busy iCIMS connection retries once',async t=>{
  global.fetch=async()=>{if(!calls++)throw new TypeError('fetch failed',{cause:{code:'EBUSY'}});return new Response('No jobs found')};
  const result=await scan('Data Analyst','United Kingdom',[parseBoard('https://careers-rws.icims.com/jobs/771/data-analyst/job')],{},AbortSignal.timeout(4000));
  assert.equal(calls,2);assert.equal(result.failed,0);
+});
+test('every tracked role schedules 118 distinct Workday tenants in each rolling week',()=>{
+ const {cycleBoards,tracked}=require('../lib/uk-discovery.cjs');
+ for(let start=0;start<14;start++)for(let role=0;role<tracked.length;role++){
+  const hosts=new Set();
+  for(let d=start;d<start+7;d++){
+   const batch=cycleBoards(choose([],[],d*4+role,[],true),d+role);
+   const wd=batch.filter(b=>b.kind==='workday');
+   assert.equal(wd.length,new Set(wd.map(b=>b.tenant)).size);
+   for(const b of wd){
+    assert.ok(parseBoard('https://'+b.tenant+'.myworkdayjobs.com/en-US/'+b.site+'/job/London/Example_R123'));
+    hosts.add(b.tenant);
+   }
+  }
+  assert.equal(hosts.size,118);
+ }
+});
+test('Workday applies UK once even if the filtered response repeats the global facet',async t=>{
+ const requests=[];
+ stub(t,(url,options)=>{
+  const body=JSON.parse(options.body);
+  requests.push(body.offset);
+  if(requests.length>3)throw Error('repeated page');
+  const job={title:query,locationsText:'London, United Kingdom',externalPath:'/job/London/Analyst_R123'};
+  return Response.json({total:40,facets:[{facetParameter:'locationCountry',values:[{id:'GB',descriptor:'United Kingdom',count:25}]}],jobPostings:Array(20).fill(job)});
+ });
+ const result=await scan(query,'UK',[parseBoard(wd)],helpers,AbortSignal.timeout(2000));
+ assert.deepEqual(requests,[0,0,20]);assert.equal(result.failed,0);
 });
