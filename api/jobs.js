@@ -1104,7 +1104,7 @@ async function officialBoard([employer,careerUrl,allowed,legal,sector]){
 function sponsorCandidates(sponsors){
   const candidates=new Map();
   for(const {name} of sponsors.values()){
-    if(!/^[a-z0-9 &.-]{5,52}$/i.test(name)||!/(software|technolog|digital|fintech|analytics|payments|games|gaming|cyber|robotics|cloud|biotech|bank |data |healthtech)/i.test(name)||/recruit|staffing|hiring|jobs|portal|careers|talent|employment|placement|agency|resourc|outsourc|headhunt|sponsor|manpower|personnel|selection/i.test(name))continue;
+    if(!/^[a-z0-9 &.-]{5,52}$/i.test(name)||!/(software|technolog|digital|fintech|analytics|payments|games|gaming|cyber|robotics|cloud|biotech|bank |data |healthtech|insurance|ecommerce|semiconductor|renewable|aerospace|telecom|logistics|engineering|pharmaceutical|energy systems)/i.test(name)||/recruit|staffing|hiring|jobs|portal|careers|talent|employment|placement|agency|resourc|outsourc|headhunt|sponsor|manpower|personnel|selection/i.test(name))continue;
     const board=name.toLowerCase().replace(/ (limited|ltd\.?|plc)$/,'').replace(/[^a-z0-9]/g,'');
     if(board.length<6||board.length>30)continue;
     candidates.set(board,candidates.has(board)?null:name);
@@ -1119,7 +1119,7 @@ async function discover(sponsors){
   const known=new Set(SOURCES.map(boardKey)),found=[];
   function add(s){if(!s||known.has(boardKey(s)))return;known.add(boardKey(s));found.push(s)}
   const pages=Promise.allSettled(companyPages.map(officialBoard));
-  const pool=sponsorCandidates(sponsors),batch=16;
+  const pool=sponsorCandidates(sponsors),batch=24;
   // Preserve the seven-day discovery history across the old three-hour slot format.
   const prior=(previous?.sources||[])
     .map(s=>({...s,slot:Math.floor(s.slot*(previous.windowMs||10800000)/windowMs)}))
@@ -1127,7 +1127,7 @@ async function discover(sponsors){
   const start=(previous?.cursor||0)%Math.max(1,pool.length);
   const sample=pool.slice(start,start+batch);
     // Look for public Lever boards alongside Greenhouse. Require the registered company name in the advert.
-  const leverChecks=Promise.allSettled(sample.slice(0,6).map(async ([board,name])=>{
+  const leverChecks=Promise.allSettled(sample.slice(0,8).map(async ([board,name])=>{
     if(known.has('lever:'+board))return;
     const response=await fetch('https://api.lever.co/v0/postings/'+board+'?mode=json&limit=10',{redirect:'error',signal:AbortSignal.timeout(2300)});
     if(!response.ok)return;
@@ -1159,7 +1159,7 @@ async function discover(sponsors){
   for(const result of await pages)add(result.value);
   await leverChecks;
   prior.forEach(add);
-  const result={slot,windowMs,cursor:pool.length?(start+visited)%pool.length:previous?.cursor||0,checked,pages:companyPages.length,sources:found.slice(0,40)};
+  const result={slot,windowMs,cursor:pool.length?(start+visited)%pool.length:previous?.cursor||0,checked,pages:companyPages.length,sources:found.slice(0,56)};
   if(sponsors.size&&store)try{await store.set(key,result,{ttl:604800})}catch{}
   return result;
 }
@@ -2069,8 +2069,10 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
     // cooldown state with live production. Cache persistence is best effort.
     const rateKey='uk-native-rate-v1-'+scope;
     const ratePolicy=discovery.createRatePolicy(await cache.get(rateKey).catch(()=>null));
+    const queueKey=!links.length&&!boardIds.length?key+'-unfinished':null;
+    const priority=queueKey?await cache.get(queueKey).catch(()=>[]):[];
     let result;
-    try{result=await discovery.discover({query,location,links,archive,base,background,boardIds,ratePolicy},helpers)}
+    try{result=await discovery.discover({query,location,links,archive,base,background,boardIds,ratePolicy,priority},helpers)}
     finally{
       if(ratePolicy.changed){
         const latest=await cache.get(rateKey).catch(()=>null);
@@ -2079,6 +2081,9 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
         await cache.set(rateKey,state,{ttl:Math.max(86400,Math.ceil((until-Date.now())/1000)+60)})
           .catch(error=>console.warn('Native employer cooldown cache unavailable',error.name));
       }
+    }
+    if(queueKey&&Array.isArray(result.remainingBoards)){
+      await cache.set(queueKey,result.remainingBoards.slice(0,78),{ttl:172800}).catch(()=>{});
     }
     const {jobs,...stats}=result;
     const known=jobArchive.indexJobs([...base,...archive.filter(j=>j.extraMethod!=='employer-discovery')]);
@@ -2097,6 +2102,15 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
     console.info('UK employer discovery summary',JSON.stringify({query,background,boards:stats.boards,checked:stats.checked,failed:stats.failed,partial:stats.partial,deferredBoards:stats.deferredBoards,rateLimitedBoards:stats.rateLimitedBoards,cooldownBoards:stats.cooldownBoards,advertCooldown:stats.advertCooldown,advertFailures:stats.advertFailures,verified:urls.length}));
     for(let i=0;i<stats.boardOutcomes.length;i+=5)
       console.info('UK employer outcomes',JSON.stringify({query,background,offset:i,boards:stats.boardOutcomes.slice(i,i+5)}));
+    if(background){
+      const audit=require('../lib/coverage.cjs');
+      const auditKey='uk-coverage-v1-'+scope+'-'+query;
+      try{
+        const summary=audit.history(await cache.get(auditKey),stats.boardOutcomes,accepted);
+        await cache.set(auditKey,summary,{ttl:8*86400});
+        console.info('UK employer coverage',JSON.stringify({query,...summary.totals}));
+      }catch{console.warn('Coverage history unavailable')}
+    }
     const persisted=background?[]:(await jobArchive.readArchive()).jobs.filter(j=>urls.includes(j.applyUrl));
     return {...stats,jobs:background?[]:additionalSearchMatches(persisted,[],query,location)};
   })();
@@ -2129,7 +2143,7 @@ async function employerSearch(req,res,query,location){
   const {parseBoard}=require('../lib/uk-discovery.cjs');
   if(!Array.isArray(links)||links.length>25||links.some(link=>typeof link!=='string'||!parseBoard(link)))
     return res.status(400).json({error:'Enter up to 25 public Workday, Oracle or iCIMS vacancy URLs.'});
-  if(!Array.isArray(boardIds)||boardIds.length>68||boardIds.some(id=>typeof id!=='string'||id.length>160||! /^(workday|oracle|icims)\/[a-z0-9.-]+\/[a-z0-9_-]+$/i.test(id)))
+  if(!Array.isArray(boardIds)||boardIds.length>78||boardIds.some(id=>typeof id!=='string'||id.length>160||! /^(workday|oracle|icims)\/[a-z0-9.-]+\/[a-z0-9_-]+$/i.test(id)))
     return res.status(400).json({error:'Invalid continuation. Start a new employer search.'});
   try{
     const result=await discoverEmployers(query,location,links,false,boardIds);
