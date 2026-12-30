@@ -532,6 +532,27 @@ function findEvidenceQuote(description,evidence){
   return hit<0?'':description.slice(Math.max(0,hit-50),hit+155);
 }
 
+function leverLocation(value){
+  return String(value||'').replace(/\s*\(GB\)\s*$/i,', United Kingdom');
+}
+// Recheck one older UK posting per board per rotation. Do not use import time.
+async function leverDate(source,items){
+  if(!['intropic','ion','kpler','moonpay','octoenergy','palantir','bazaarvoice'].includes(source.board))return;
+  const rows=items.filter(j=>inUk(leverLocation(j.categories?.location))&&
+    (!j.createdAt||j.createdAt<Date.now()-60*86400000)&&/^[a-f0-9-]{36}$/i.test(j.id)&&
+    j.hostedUrl==='https://jobs.lever.co/'+source.board+'/'+j.id);
+  if(!rows.length)return;
+  const item=rows[Math.floor(Date.now()/21600000)%rows.length];
+  try{
+    const res=await fetch(item.hostedUrl,{redirect:'error',signal:AbortSignal.timeout(2500)});
+    if(!res.ok)return;
+    const post=jobSchema(await res.text());
+    if(!post.title||clean(post.title)!==clean(item.text)||!/^\d{4}-\d\d-\d\d(?:T|$)/.test(post.datePosted))return;
+    const date=Date.parse(post.datePosted);
+    if(!(date<=Date.now())||Date.parse(post.validThrough)<=Date.now())return;
+    return {item,date:post.datePosted};
+  }catch{}
+}
 async function pullSource(source, sponsor) {
   if(source.kind==="workable"){
     const data=JSON.parse(await fetchText("https://www.workable.com/api/accounts/"+source.board+"?details=true",9500));
@@ -564,6 +585,7 @@ async function pullSource(source, sponsor) {
   let rawJobs;
   if (source.kind === "lever") rawJobs = Array.isArray(payload) ? payload : [];
   else rawJobs = payload.jobs || [];
+  const verified=source.kind==='lever'?await leverDate(source,rawJobs):null;
   const jobs = [];
   for (const item of rawJobs) {
     if(source.ids&&!source.ids.has(String(item.id)))continue;
@@ -588,14 +610,15 @@ async function pullSource(source, sponsor) {
     } : {
       id: item.id,
       title: item.text,
-      location: item.categories?.location || "",
+      location: leverLocation(item.categories?.location),
       url: item.hostedUrl || item.applyUrl,
       description: [item.descriptionPlain||item.description,...(item.lists||[]).map(x=>x.content), item.additionalPlain||item.additional].join(" "),
-      publishedAt: item.createdAt ? new Date(item.createdAt).toISOString() : null,
+      publishedAt: verified?.item===item ? verified.date : item.createdAt ? new Date(item.createdAt).toISOString() : null,
       type: item.categories?.commitment || "",
       salary: item.salaryRange?.currency ? `${item.salaryRange.currency} ${item.salaryRange.min}–${item.salaryRange.max}` : "",
     };
     const job = baseJob(source, sponsor, item, fields);
+    if(job&&verified?.item===item)job.dateEvidence='advert';
     if(job&&source.requireEntity){
       const key=text=>' '+normaliseName(clean(clean(text))).replace(/\blimited\b/g,'ltd')+' ';
       if(!key(fields.description||'').includes(key(source.employer)))continue;
@@ -2389,3 +2412,5 @@ module.exports.readAmazonLicences=readAmazonLicences;
 module.exports.normaliseBrowseJobs=normaliseBrowseJobs;
 module.exports.advertEvidence=advertEvidence;
 module.exports.makeExtraVacancy=makeExtraVacancy;
+module.exports.leverDate=leverDate;
+module.exports.leverLocation=leverLocation;

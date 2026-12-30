@@ -364,3 +364,22 @@ test('Capital on Tap accepts Brighton without admitting US cities',async t=>{
  const rows=await source.read(AbortSignal.timeout(2000));
  assert.deepEqual(rows.map(r=>r.location),['Brighton, UK']);
 });
+test('Lever checks only matching official adverts and recognises GB',async t=>{
+ const {leverLocation,leverDate}=require('../api/jobs.js');
+ assert.equal(leverLocation('Leicester (GB)'),'Leicester, United Kingdom');
+ assert.equal(leverLocation('Berlin (DE)'),'Berlin (DE)');
+ const id='09941af3-d2fa-4584-9ec8-f839d1a4c8bd';
+ const item={id,hostedUrl:'https://jobs.lever.co/octoenergy/'+id,categories:{location:'Leicester (GB)'},text:query};
+ let calls=0;
+ stub(t,()=>{calls++;return new Response('<script type="application/ld+json">'+JSON.stringify({'@type':'JobPosting',title:query,datePosted:date})+'</script>')});
+ const check=j=>leverDate({board:'octoenergy'},[j]);
+ assert.equal((await check(item)).date,date);
+ assert.equal(await check({...item,text:'Different role'}),undefined);
+ assert.equal(await check({...item,hostedUrl:'https://example.org/'+id}),undefined);
+ assert.equal(calls,2);
+});
+test('iCIMS recognises explicit no matching positions response',async t=>{
+ stub(t,()=>new Response('<div>No matching positions were found</div>'));
+ const result=await scan(query,'United Kingdom',[parseBoard(ic)],helpers,AbortSignal.timeout(2000));
+ assert.equal(result.boardOutcomes[0].status,'empty');
+});
