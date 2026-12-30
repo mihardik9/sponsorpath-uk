@@ -2068,8 +2068,10 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
     // cooldown state with live production. Cache persistence is best effort.
     const rateKey='uk-native-rate-v1-'+scope;
     const ratePolicy=discovery.createRatePolicy(await cache.get(rateKey).catch(()=>null));
+    const queueKey=!links.length&&!boardIds.length?key+'-unfinished':null;
+    const priority=queueKey?await cache.get(queueKey).catch(()=>[]):[];
     let result;
-    try{result=await discovery.discover({query,location,links,archive,base,background,boardIds,ratePolicy},helpers)}
+    try{result=await discovery.discover({query,location,links,archive,base,background,boardIds,ratePolicy,priority},helpers)}
     finally{
       if(ratePolicy.changed){
         const latest=await cache.get(rateKey).catch(()=>null);
@@ -2078,6 +2080,9 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
         await cache.set(rateKey,state,{ttl:Math.max(86400,Math.ceil((until-Date.now())/1000)+60)})
           .catch(error=>console.warn('Native employer cooldown cache unavailable',error.name));
       }
+    }
+    if(queueKey&&Array.isArray(result.remainingBoards)){
+      await cache.set(queueKey,result.remainingBoards.slice(0,78),{ttl:172800}).catch(()=>{});
     }
     const {jobs,...stats}=result;
     const known=jobArchive.indexJobs([...base,...archive.filter(j=>j.extraMethod!=='employer-discovery')]);
@@ -2114,7 +2119,7 @@ async function employerSearch(req,res,query,location){
   const {parseBoard}=require('../lib/uk-discovery.cjs');
   if(!Array.isArray(links)||links.length>25||links.some(link=>typeof link!=='string'||!parseBoard(link)))
     return res.status(400).json({error:'Enter up to 25 public Workday, Oracle or iCIMS vacancy URLs.'});
-  if(!Array.isArray(boardIds)||boardIds.length>68||boardIds.some(id=>typeof id!=='string'||id.length>160||! /^(workday|oracle|icims)\/[a-z0-9.-]+\/[a-z0-9_-]+$/i.test(id)))
+  if(!Array.isArray(boardIds)||boardIds.length>78||boardIds.some(id=>typeof id!=='string'||id.length>160||! /^(workday|oracle|icims)\/[a-z0-9.-]+\/[a-z0-9_-]+$/i.test(id)))
     return res.status(400).json({error:'Invalid continuation. Start a new employer search.'});
   try{
     const result=await discoverEmployers(query,location,links,false,boardIds);
