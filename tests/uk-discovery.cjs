@@ -354,3 +354,13 @@ test('London day excludes Lever, expired, undated and duplicate requisitions',()
  ].map((x,i)=>({...job,applyUrl:job.applyUrl+i,reqId:String(i),...x}))],Date.parse('2026-06-11T08:00Z'));
  assert.equal(r.day,'2026-06-10');assert.equal(r.counts[query],1);
 });
+test('unselected retries survive a smaller cycle and successes leave the queue',()=>{
+ const {carryQueue}=require('../lib/uk-discovery.cjs');
+ assert.deepEqual(carryQueue(['a','b','c','d'],[{board:'a',status:'cooldown'},{board:'b',status:'empty'}]),['c','d','a']);
+});
+test('Capital on Tap accepts Brighton without admitting US cities',async t=>{
+ const source=require('../lib/extra-uk-employers.cjs').sources(helpers.clean).find(s=>s.name==='Capital on Tap');
+ stub(t,()=>Response.json({jobs:['Brighton','Brighton, Massachusetts'].map((name,id)=>({id:id+1,title:query,content:text,absolute_url:'https://job-boards.greenhouse.io/capitalontap/jobs/'+(id+1),location:{name}}))}));
+ const rows=await source.read(AbortSignal.timeout(2000));
+ assert.deepEqual(rows.map(r=>r.location),['Brighton, UK']);
+});

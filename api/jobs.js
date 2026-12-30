@@ -2086,7 +2086,7 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
     }
     if(offsetKey)await cache.set(offsetKey,helpers.offsets,{ttl:7*86400}).catch(()=>{});
     if(queueKey&&Array.isArray(result.remainingBoards)){
-      await cache.set(queueKey,result.remainingBoards.slice(0,78),{ttl:172800}).catch(()=>{});
+      await cache.set(queueKey,discovery.carryQueue(priority,result.boardOutcomes),{ttl:172800}).catch(()=>{});
     }
     const {jobs,...stats}=result;
     const known=jobArchive.indexJobs([...base,...archive.filter(j=>j.extraMethod!=='employer-discovery')]);
@@ -2312,7 +2312,7 @@ function refreshExtraEmployers(cache,base,previous){
 async function collectExtraEmployers(cache,base,previous){
   const all=extraEmployers.sources(clean);
   const candidates=(await Promise.all(all.map(async source=>{
-    const key='uk-extra-employer-v1-'+normaliseName(source.name);
+    const key='uk-extra-employer-v1-'+normaliseName(source.name)+(source.name==='Capital on Tap'?'-brighton':'');
     const checked=await cache.get(key).catch(()=>0);
     return Date.now()-Number(checked||0)>=extraEmployers.refreshMs?{...source,key}:null;
   }))).filter(Boolean);
