@@ -2050,7 +2050,7 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
   const {getCache}=await import('@vercel/functions');
   const cache=getCache();
   const scope=process.env.VERCEL_ENV==='preview'?'preview':'live';
-  const key='uk-native-v5-'+scope+'-'+require('node:crypto').createHash('sha256')
+  const key='uk-native-v6-'+scope+'-'+require('node:crypto').createHash('sha256')
     .update(JSON.stringify([query.toLowerCase(),location.toLowerCase(),links,background,boardIds])).digest('hex');
   if(activeDiscovery.has(key))return activeDiscovery.get(key);
   const task=(async()=>{
@@ -2070,6 +2070,8 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
     const rateKey='uk-native-rate-v1-'+scope;
     const ratePolicy=discovery.createRatePolicy(await cache.get(rateKey).catch(()=>null));
     const queueKey=!links.length&&!boardIds.length?key+'-unfinished':null;
+    const offsetKey=background&&queueKey?queueKey+'-oracle':null;
+    if(offsetKey)helpers.offsets=(await cache.get(offsetKey).catch(()=>null))||{};
     const priority=queueKey?await cache.get(queueKey).catch(()=>[]):[];
     let result;
     try{result=await discovery.discover({query,location,links,archive,base,background,boardIds,ratePolicy,priority},helpers)}
@@ -2082,6 +2084,7 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
           .catch(error=>console.warn('Native employer cooldown cache unavailable',error.name));
       }
     }
+    if(offsetKey)await cache.set(offsetKey,helpers.offsets,{ttl:7*86400}).catch(()=>{});
     if(queueKey&&Array.isArray(result.remainingBoards)){
       await cache.set(queueKey,result.remainingBoards.slice(0,78),{ttl:172800}).catch(()=>{});
     }
@@ -2104,6 +2107,7 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
       console.info('UK employer outcomes',JSON.stringify({query,background,offset:i,boards:stats.boardOutcomes.slice(i,i+5)}));
     if(background){
       const audit=require('../lib/coverage.cjs');
+      if(offsetKey)console.info('UK dated vacancy totals',JSON.stringify(audit.daily([...base,...archive,...accepted])));
       const auditKey='uk-coverage-v1-'+scope+'-'+query;
       try{
         const summary=audit.history(await cache.get(auditKey),stats.boardOutcomes,accepted);

@@ -316,3 +316,41 @@ test('regular Workday coverage per role across four days with other providers in
     assert.deepEqual(seen,new Set(choose([],[],0).filter(wd).map(b=>b.name)));
   }
 });
+test('daily priority adds a recent board once and honours cooldown',()=>{
+ const {dailyBoards}=require('../lib/uk-discovery.cjs');
+ const jobs=[{title:query,applyUrl:wd,publishedAt:date}];
+ assert.equal(dailyBoards([],jobs,query,helpers).length,1);
+ assert.equal(dailyBoards([parseBoard(wd)],jobs,query,helpers).length,1);
+ assert.equal(dailyBoards([],jobs,query,{...helpers,policy:{blocked:()=>true}}).length,0);
+ assert.equal(dailyBoards([],jobs,'DevOps Engineer',helpers).length,0);
+});
+test('Oracle keeps first 100 and advances until last page',async t=>{
+ const offsets={},visited=[];
+ stub(t,url=>{
+  const offset=Number(url.match(/offset=(\d+)/)[1]);visited.push(offset);
+  return Response.json({items:[{TotalJobsCount:140,requisitionList:[{IsExpired:true}]}]});
+ });
+ for(let i=0;i<2;i++)await scan(query,'United Kingdom',[parseBoard(ora)],{...helpers,offsets},AbortSignal.timeout(2000));
+ assert.deepEqual(visited,[0,25,50,75,100,0,25,50,75,125]);
+ assert.deepEqual(offsets,{});
+});
+test('iCIMS accepts a same-board search redirect only',async t=>{
+ let n=0;
+ stub(t,url=>{
+  n++;
+  if(n===1)return Response.redirect('https://careers-rws.icims.com/jobs/search/?ss=1');
+  if(n===2){assert.match(url,/searchKeyword=Data\+Analyst/);return new Response('No jobs found')}
+  return Response.redirect('https://example.com/jobs/search');
+ });
+ const run=()=>scan(query,'United Kingdom',[parseBoard(ic)],helpers,AbortSignal.timeout(2000));
+ assert.equal((await run()).failed,0);
+ assert.equal((await run()).failed,1);assert.equal(n,3);
+});
+test('London day excludes Lever, expired, undated and duplicate requisitions',()=>{
+ const {daily}=require('../lib/coverage.cjs');
+ const job={employer:'Test',reqId:'11',applyUrl:'https://example.org/job/1',title:query,publishedAt:'2026-06-09T23:30:00Z'};
+ const r=daily([job,{...job,applyUrl:job.applyUrl+'?ref=x'},...[
+  {platform:'Lever'},{closing:'2026-05-03'},{publishedAt:null},{publishedAt:'2026-06-10T23:15:00Z'}
+ ].map((x,i)=>({...job,applyUrl:job.applyUrl+i,reqId:String(i),...x}))],Date.parse('2026-06-11T08:00Z'));
+ assert.equal(r.day,'2026-06-10');assert.equal(r.counts[query],1);
+});
