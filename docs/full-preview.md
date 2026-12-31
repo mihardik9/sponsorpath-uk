@@ -1,0 +1,1 @@
+31 December 2026 — UK integration preview. Combines #22 and #23 on main 0e84e41. Only uk-full-preview-1231 on Vercel preview reads production vacancy and licence snapshots. Writes remain on preview storage. If live storage is unavailable, preview data may differ. Compare feeds and directory separately. Do not promote this diagnostic branch.
