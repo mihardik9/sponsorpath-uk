@@ -1012,6 +1012,10 @@ let nextRefreshAttempt = 0;
 const due = checkedAt => Math.floor(Date.parse(checkedAt)/REFRESH_INTERVAL) !== Math.floor(Date.now()/REFRESH_INTERVAL);
 
 async function readHomeSnapshot(cache){
+  if(jobArchive.baseline){
+    const live=await jobArchive.readSnapshot().catch(()=>null);
+    if(live?.jobs?.length)return live;
+  }
   try {
     const packed=await cache.get(cacheKey)||await cache.get('sponsorpath-uk50-v4');
     if(packed){
