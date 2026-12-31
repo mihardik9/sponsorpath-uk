@@ -593,6 +593,20 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     const words=t=>String(t||'').toLowerCase().replace(/\bml\b/g,'machine learning').replace(/\bai\b/g,'artificial intelligence').replace(/\bswe\b/g,'software engineer').replace(/\bqa\b/g,'quality assurance').replace(/\bjr\b/g,'junior').replace(/\bengineering\b/g,'engineer').match(/[a-z0-9+#]+/g)||[];
     const fields=['query','location','skill','type-filter','experience','platform','age','order','profile','licence','wording','employers','mode','pay','years','saved','domain','watch-filter'];
     const categories={
+      "enterprise-apps":["ERP & CRM",/\b(?:SAP|ERP|CRM developer|Salesforce|ServiceNow|Dynamics 365|Workday (?:developer|consultant|analyst)|Oracle (?:cloud|fusion|consultant))\b/i],
+      "it-testing":["Software testing & QA",/\b(?:SDET|software test\w*|test automation|automation test\w*|penetration tester|QA (?:automation|tester|engineer)|manual tester|performance tester)\b/i],
+      "embedded-systems":["Embedded systems & robotics",/\b(?:embedded|firmware|robotics|IoT|FPGA|mechatronics|RPA developer)\b/i],
+      "database":["Database administration",/\b(?:database|DBA|SQL developer|PostgreSQL|Snowflake engineer)\b/i],
+      "it-support":["IT support & service desk",/\b(?:IT support|IT service|IT technician|service desk|help ?desk|desktop support|technical support|application support|end user computing|IT operations)\b/i],
+      "networks":["Networks & infrastructure",/\b(?:network|infrastructure|systems?|Linux|Windows|telecoms?) (?:administrator|engineer|specialist|architect|support)|\b(?:sysadmin|Cisco|VMware)\b/i],
+      "cloud-platform":["Cloud & reliability",/\b(?:cloud|AWS|Azure|GCP|SRE|platform engineer\w*|site reliability|Kubernetes|dev[ -]?ops)\b/i],
+      "digital-design":["UX & digital design",/\b(?:UX|UI|user experience|interaction design\w*|web designer|digital product designer|user research\w*)\b/i],
+      "tech-management":["IT delivery & management",/\b(?:(?:IT|technology|digital|software|technical|agile) (?:project |programme |product |delivery |engineering )?(?:manager|director|lead|owner)|scrum master|CTO|CIO|head of (?:IT|technology|software|engineering)|product owner|engineering manager|agile coach)\b/i],
+      "architecture":["Technology architecture",/\b(?:solutions?|technical|software|enterprise|data|integration|IT) architect\w*\b/i],
+      "mobile-apps":["Mobile development",/\b(?:Android|iOS|Flutter|React Native|mobile (?:app|developer|engineer))\b/i],
+      "web-development":["Web & full stack",/\b(?:full[ -]?stack|front[ -]?end|back[ -]?end|web developer|JavaScript|TypeScript|React developer|Angular developer)\b/i],
+      "software-development":["Software & programming",/\b(?:software|programmer|application developer|Java|Python|Golang|Rust developer|game developer|blockchain developer|integration developer|API engineer|dotnet|PHP|Ruby)\b|(?:^|\s)(?:C#|C\+\+|\.NET)(?=\s|$)/i],
+      "specialist-it":["Specialist technology",/\b(?:information technology|IT consultant|digital transformation|quant developer|quantitative developer|HPC|quantum computing|developer advocate|developer relations|technical writer|computer science|MarTech|fintech engineer|IT auditor|IT risk)\b/i],
       business:['Business Analyst',/\b(business|systems?|digital|technical business) analysts?\b/i],
       security:['Cybersecurity',/\b(cyber ?security|SOC analyst|information security|security analyst)\b/i],
       ai:['AI & ML',/\b(machine learning|artificial intelligence|AI engineer|ML engineer|data scientist|data science graduate|applied scientist)\b/i],
