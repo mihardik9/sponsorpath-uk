@@ -20,3 +20,7 @@ test('failure stays isolated and undated or unrelated titles stay out',async()=>
  });
  a.equal(rows[0].jobs.length,1);a.equal(rows[1].error,'Timeout');
 });
+test('candidate preview checks all six distinct portals',async()=>{
+ const results=await scan([],1,async()=>[],true);
+ a.equal(new Set(results.map(r=>r.employer)).size,6);
+});

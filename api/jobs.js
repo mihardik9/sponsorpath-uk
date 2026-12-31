@@ -1527,12 +1527,12 @@ const portalPaths={
 };
 const btAds=['London-Data-Analysis-%26-Insight-Specialist-E1-8EP/65553-en_GB','London-MLOps-Engineering-Specialist-E1-8EP/65962-en_GB','Cyber-Threat-Intelligence-Analyst/65914-en_GB','Financial-Control-Analyst/65362-en_GB','Contract-Assurance-Analyst/65067-en_GB'];
 const itPortals=require('../lib/it-portals.cjs');
-function additionalIT(register){
+function additionalIT(register,candidates=false){
  return itPortals.scan(enterpriseBoards,Math.floor(Date.now()/21600000),(site,term)=>{
    if(site[0]!=='SmartRecruiters')return fromPortal(site,register,term);
    const source={kind:'smart',board:site[3].split('/').pop(),employer:site[1],sector:site[2],careerUrl:site[3],agency:false,legalNames:[],itTerm:term};
    return pullSource(source,null);
- });
+ },candidates);
 }
 async function fromPortal(site,register,extraTerm){
   const [platform,employer,,home]=site;
@@ -2274,7 +2274,7 @@ module.exports=async function handler(req,res){
     if(process.env.VERCEL_ENV==='preview'&&req.query?.itReport==='1'){
       res.setHeader('Cache-Control','public, s-maxage=1800');
       const recent=postingWindow();
-      return res.json((await additionalIT(new Map())).map(({jobs,...info})=>({...info,adverts:jobs.filter(recent).map(({title,applyUrl,publishedAt})=>({title,applyUrl,publishedAt}))})));
+      return res.json((await additionalIT(new Map(),req.query.candidates==="1")).map(({jobs,...info})=>({...info,adverts:jobs.filter(recent).map(({title,applyUrl,publishedAt})=>({title,applyUrl,publishedAt}))})));
     }
     if(req.query?.advert!==undefined)return readAdvert(String(req.query.advert),res);
     if(req.query?.detail!==undefined)return readDescription(String(req.query.detail),res);
