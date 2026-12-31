@@ -58,3 +58,27 @@ test('employer profile count is capped and pages are not generated for thin city
   const jobs=Array.from({length:101},(_,i)=>rows(8,{employer:'Employer '+i}).map((x,j)=>({...x,id:i+'-'+j}))).flat();
   const data=dataFor(jobs);assert.equal(data.employers.size,100);assert.equal(extraPaths(data).filter(p=>p.startsWith('/employers/')).length,100);
 });
+test('all vacancy directories expose distinct crawlable pages and sitemap entries',()=>{
+ const jobs=rows(201),data=dataFor(jobs);
+ const slug=[...data.employers.keys()][0];
+ for(const [view,r,c,e,path] of [['directory','','','','/vacancies'],['directory','data-analyst','','','/vacancies/data-analyst'],['directory','data-analyst','london','','/vacancies/data-analyst/london'],['locations','','london','','/locations/london'],['employers','','',slug,'/employers/'+slug]]){
+  const get=n=>pageFor(jobs,data,view,r,c,e,undefined,n);
+  const pages=[1,2,3].map(get);
+  assert.ok(pages[0].includes('href="'+path+'?page=2"'));
+  assert.ok(pages[1].includes('rel="canonical" href="https://uksponsoredjobs.online'+path+'?page=2"'));
+  assert.ok(pages[1].includes('href="'+path+'">Previous page'));
+  assert.ok(extraPaths(data).includes(path+'?page=3'));
+  assert.equal(new Set(pages.join('').match(/href="\/jobs\/[^"]+/g)).size,201);
+  assert.equal(get(4),null);
+ }
+ assert.equal(pageFor(jobs,data,'guide','','','',undefined,2),null);
+});
+
+test('schema matches visible links and positions on the last page',()=>{
+ const jobs=rows(101),html=pageFor(jobs,dataFor(jobs),'directory','','','',undefined,2);
+ const list=html.split('<script type="application/ld+json">').slice(1).map(x=>JSON.parse(x.split('</script>')[0])).find(x=>x['@type']==='ItemList');
+ assert.equal(list.numberOfItems,101);
+ assert.equal(list.itemListElement.length,1);
+ assert.equal(list.itemListElement[0].position,101);
+ assert.ok(html.includes('href="'+new URL(list.itemListElement[0].url).pathname+'"'));
+});

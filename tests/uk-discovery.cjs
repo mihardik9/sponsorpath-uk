@@ -260,3 +260,160 @@ test('cooldown state merge never shortens Retry-After or admits unknown provider
   {boards:{[id]:now+3000,'bad':now+5000},providers:{workday:now+10,oracle:now-1}},now);
  assert.deepEqual(result,{boards:{[id]:now+3000},providers:{workday:now+2000}});
 });
+
+test('each daily role reaches all supplemental boards in a week and preserves default coverage',()=>{
+  const extras=require('../lib/rotation.json');
+  const key=b=>[b.kind,b.tenant,b.site].join('/').toLowerCase();
+  for(let role=0;role<4;role++){
+    const reached=new Set();
+    for(let day=0;day<7;day++){
+      const selected=choose([],[],day*4+role,[],true);
+      assert.equal(selected.length,70);
+      assert.equal(new Set(selected.map(key)).size,70);
+      for(const b of selected)if(b.unverified)reached.add(key(b));
+    }
+    assert.deepEqual(reached,new Set(extras.map(key)));
+  }
+});
+test('unfinished board is first even outside its rotation and unknown IDs are ignored',()=>{
+  const b=require('../lib/rotation.json')[20];
+  const id=[b.kind,b.tenant,b.site].join('/').toLowerCase();
+  const chosen=choose([],[],0,[],true,['workday/unknown.wd1/external',id]);
+  assert.equal(chosen.length,71);
+  assert.equal(chosen[0].name,b.name);
+  assert.equal(chosen[0].unverified,true);
+});
+test('503 respects Retry-After for this board only and expires',()=>{
+  let now=Date.now();
+  const policy=require('../lib/uk-discovery.cjs').createRatePolicy({},()=>now);
+  const id='icims/careers-test/jobs';
+  policy.limited('icims',id,{httpStatus:503,retryAt:now+1800000});
+  assert.equal(policy.blocked('icims',id).retryAt,now+1800000);
+  assert.equal(policy.blocked('icims','icims/another/jobs'),null);
+  now+=1800001;
+  assert.equal(policy.blocked('icims',id),null);
+});
+
+test('cooldown backlog precedes recent transient failures without retrying denials',()=>{
+ const {retryQueue}=require('../lib/uk-discovery.cjs');
+ const q=retryQueue([{board:'a',status:'failed',reason:'http_429'},{board:'b',status:'cooldown'},{board:'c',status:'deferred'},{board:'d',status:'failed',reason:'http_403'}]);
+ assert.deepEqual(q,['b','c','a']);
+ const ids=choose([],[],0).slice(1,3).map(b=>[b.kind,b.tenant,b.site].join('/').toLowerCase()).reverse();
+ assert.deepEqual(choose([],[],0,[],true,ids).slice(0,2).map(b=>[b.kind,b.tenant,b.site].join('/').toLowerCase()),ids);
+});
+test('regular Workday coverage per role across four days with other providers intact',()=>{
+  const {cycleBoards}=require('../lib/uk-discovery.cjs');
+  const wd=b=>b.kind==='workday';
+  for(let role=0;role<4;role++){
+    const seen=new Set();
+    for(let day=0;day<4;day++){
+      const all=choose([],[],day*4+role);
+      const batch=cycleBoards(all,day+role);
+      assert.deepEqual(batch.filter(b=>!wd(b)),all.filter(b=>!wd(b)));
+      assert.ok(batch.filter(wd).length<=Math.ceil(all.filter(wd).length/4));
+      batch.filter(wd).forEach(b=>seen.add(b.name));
+    }
+    assert.deepEqual(seen,new Set(choose([],[],0).filter(wd).map(b=>b.name)));
+  }
+});
+test('daily priority adds a recent board once and honours cooldown',()=>{
+ const {dailyBoards}=require('../lib/uk-discovery.cjs');
+ const jobs=[{title:query,applyUrl:wd,publishedAt:date}];
+ assert.equal(dailyBoards([],jobs,query,helpers).length,1);
+ assert.equal(dailyBoards([parseBoard(wd)],jobs,query,helpers).length,1);
+ assert.equal(dailyBoards([],jobs,query,{...helpers,policy:{blocked:()=>true}}).length,0);
+ assert.equal(dailyBoards([],jobs,'DevOps Engineer',helpers).length,0);
+});
+test('Oracle keeps first 100 and advances until last page',async t=>{
+ const offsets={},visited=[];
+ stub(t,url=>{
+  const offset=Number(url.match(/offset=(\d+)/)[1]);visited.push(offset);
+  return Response.json({items:[{TotalJobsCount:140,requisitionList:[{IsExpired:true}]}]});
+ });
+ for(let i=0;i<2;i++)await scan(query,'United Kingdom',[parseBoard(ora)],{...helpers,offsets},AbortSignal.timeout(2000));
+ assert.deepEqual(visited,[0,25,50,75,100,0,25,50,75,125]);
+ assert.deepEqual(offsets,{});
+});
+test('iCIMS accepts a same-board search redirect only',async t=>{
+ let n=0;
+ stub(t,url=>{
+  n++;
+  if(n===1)return Response.redirect('https://careers-rws.icims.com/jobs/search/?ss=1');
+  if(n===2){assert.match(url,/searchKeyword=Data\+Analyst/);return new Response('No jobs found')}
+  return Response.redirect('https://example.com/jobs/search');
+ });
+ const run=()=>scan(query,'United Kingdom',[parseBoard(ic)],helpers,AbortSignal.timeout(2000));
+ assert.equal((await run()).failed,0);
+ assert.equal((await run()).failed,1);assert.equal(n,3);
+});
+test('London day excludes Lever, expired, undated and duplicate requisitions',()=>{
+ const {daily}=require('../lib/coverage.cjs');
+ const job={employer:'Test',reqId:'11',applyUrl:'https://example.org/job/1',title:query,publishedAt:'2026-06-09T23:30:00Z'};
+ const r=daily([job,{...job,applyUrl:job.applyUrl+'?ref=x'},...[
+  {platform:'Lever'},{closing:'2026-05-03'},{publishedAt:null},{publishedAt:'2026-06-10T23:15:00Z'}
+ ].map((x,i)=>({...job,applyUrl:job.applyUrl+i,reqId:String(i),...x}))],Date.parse('2026-06-11T08:00Z'));
+ assert.equal(r.day,'2026-06-10');assert.equal(r.counts[query],1);
+});
+test('unselected retries survive a smaller cycle and successes leave the queue',()=>{
+ const {carryQueue}=require('../lib/uk-discovery.cjs');
+ assert.deepEqual(carryQueue(['a','b','c','d'],[{board:'a',status:'cooldown'},{board:'b',status:'empty'}]),['c','d','a']);
+});
+test('Capital on Tap accepts Brighton without admitting US cities',async t=>{
+ const source=require('../lib/extra-uk-employers.cjs').sources(helpers.clean).find(s=>s.name==='Capital on Tap');
+ stub(t,()=>Response.json({jobs:['Brighton','Brighton, Massachusetts'].map((name,id)=>({id:id+1,title:query,content:text,absolute_url:'https://job-boards.greenhouse.io/capitalontap/jobs/'+(id+1),location:{name}}))}));
+ const rows=await source.read(AbortSignal.timeout(2000));
+ assert.deepEqual(rows.map(r=>r.location),['Brighton, UK']);
+});
+test('Lever checks only matching official adverts and recognises GB',async t=>{
+ const {leverLocation,leverDate}=require('../api/jobs.js');
+ assert.equal(leverLocation('Leicester (GB)'),'Leicester, United Kingdom');
+ assert.equal(leverLocation('Berlin (DE)'),'Berlin (DE)');
+ const id='09941af3-d2fa-4584-9ec8-f839d1a4c8bd';
+ const item={id,hostedUrl:'https://jobs.lever.co/octoenergy/'+id,categories:{location:'Leicester (GB)'},text:query};
+ let calls=0;
+ stub(t,()=>{calls++;return new Response('<script type="application/ld+json">'+JSON.stringify({'@type':'JobPosting',title:query,datePosted:date})+'</script>')});
+ const check=j=>leverDate({board:'octoenergy'},[j]);
+ assert.equal((await check(item)).date,date);
+ assert.equal(await check({...item,text:'Different role'}),undefined);
+ assert.equal(await check({...item,hostedUrl:'https://example.org/'+id}),undefined);
+ assert.equal(calls,2);
+});
+test('iCIMS recognises explicit no matching positions response',async t=>{
+ stub(t,()=>new Response('<div>No matching positions were found</div>'));
+ const result=await scan(query,'United Kingdom',[parseBoard(ic)],helpers,AbortSignal.timeout(2000));
+ assert.equal(result.boardOutcomes[0].status,'empty');
+});
+test('busy iCIMS connection retries once',async t=>{
+ let calls=0;const old=global.fetch;t.after(()=>global.fetch=old);
+ global.fetch=async()=>{if(!calls++)throw new TypeError('fetch failed',{cause:{code:'EBUSY'}});return new Response('No jobs found')};
+ const result=await scan('Data Analyst','United Kingdom',[parseBoard('https://careers-rws.icims.com/jobs/771/data-analyst/job')],{},AbortSignal.timeout(4000));
+ assert.equal(calls,2);assert.equal(result.failed,0);
+});
+test('every tracked role schedules 118 distinct Workday tenants in each rolling week',()=>{
+ const {cycleBoards,tracked}=require('../lib/uk-discovery.cjs');
+ for(let start=0;start<14;start++)for(let role=0;role<tracked.length;role++){
+  const hosts=new Set();
+  for(let d=start;d<start+7;d++){
+   const batch=cycleBoards(choose([],[],d*4+role,[],true),d+role);
+   const wd=batch.filter(b=>b.kind==='workday');
+   assert.equal(wd.length,new Set(wd.map(b=>b.tenant)).size);
+   for(const b of wd){
+    assert.ok(parseBoard('https://'+b.tenant+'.myworkdayjobs.com/en-US/'+b.site+'/job/London/Example_R123'));
+    hosts.add(b.tenant);
+   }
+  }
+  assert.equal(hosts.size,118);
+ }
+});
+test('Workday applies UK once even if the filtered response repeats the global facet',async t=>{
+ const requests=[];
+ stub(t,(url,options)=>{
+  const body=JSON.parse(options.body);
+  requests.push(body.offset);
+  if(requests.length>3)throw Error('repeated page');
+  const job={title:query,locationsText:'London, United Kingdom',externalPath:'/job/London/Analyst_R123'};
+  return Response.json({total:40,facets:[{facetParameter:'locationCountry',values:[{id:'GB',descriptor:'United Kingdom',count:25}]}],jobPostings:Array(20).fill(job)});
+ });
+ const result=await scan(query,'UK',[parseBoard(wd)],helpers,AbortSignal.timeout(2000));
+ assert.deepEqual(requests,[0,0,20]);assert.equal(result.failed,0);
+});
