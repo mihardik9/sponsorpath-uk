@@ -1,0 +1,1 @@
+31 December 2026 — Production candidate built on #22 with #23 pagination, per-page ItemList markup and social metadata. Excludes #24 comparison storage. 59 local SEO, discovery and coverage checks passed. Monitor vacancy counts, Workday and sitemap after rollout. Previous main 0e84e41.

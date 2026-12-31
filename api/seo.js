@@ -9,7 +9,9 @@ module.exports=async function seo(req,res){
     res.setHeader('Allow','GET, HEAD');return res.status(405).end();
   }
   const view=String(req.query?.view||''),role=String(req.query?.role||''),city=String(req.query?.city||''),employer=String(req.query?.employer||'');
-  const valid=['sitemap','directory','locations','employers','insights','guide'].includes(view)&&
+  const rawPage=req.query?.page;
+  const page=rawPage===undefined?1:Number(rawPage);
+  const valid=(rawPage===undefined||(typeof rawPage==='string'&&String(page)===rawPage&&Number.isSafeInteger(page)&&page>=2&&['directory','locations','employers'].includes(view)))&&['sitemap','directory','locations','employers','insights','guide'].includes(view)&&
     (!role||(view==='directory'&&Object.hasOwn(expandedRoles,role)))&&
     (!city||(['locations','directory'].includes(view)&&Object.hasOwn(cities,city)))&&
     (!employer||(view==='employers'&&/^[a-z0-9-]{1,64}-[a-f0-9]{10}$/.test(employer)))&&
@@ -29,7 +31,7 @@ module.exports=async function seo(req,res){
       jobs=jobs.map((x,i)=>({...x,job:amazonLicences.apply(normalized[i],amazon)}));
     }
     const data=dataFor(jobs);
-    const body=view==='sitemap'?sitemap(jobs,extraPaths(data)):pageFor(jobs,data,view,role,city,employer,home?.checkedAt);
+    const body=view==='sitemap'?sitemap(jobs,extraPaths(data)):pageFor(jobs,data,view,role,city,employer,home?.checkedAt,page);
     if(body===null){res.setHeader('X-Robots-Tag','noindex');res.setHeader('Cache-Control','public, max-age=0, s-maxage=60');return res.status(404).end('No matching directory in the current snapshot.');}
     res.setHeader('Content-Type',view==='sitemap'?'application/xml; charset=utf-8':'text/html; charset=utf-8');
     res.setHeader('Cache-Control','public, max-age=0, s-maxage=300, stale-while-revalidate=300');
