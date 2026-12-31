@@ -1,0 +1,130 @@
+# UK board audit, 31 December 2026
+
+Production feed checkedAt 06:03:52 UTC. Counted 1,031 Workday rows across 67 hosts. This is an inventory snapshot, not a direct availability check. Zero can mean no matching UK posts, a paused reader, a missing legal entity or a failed scan. The other six hosts are AVEVA, G-Research, Hastings Direct, Hargreaves Lansdown, NCR Atleos and Saab.
+
+## Preview only
+
+Based on 68f0f7f. Original searches run first. Six additional Workday candidates and one Oracle candidate per successful supplemental run. 151 + 2 indexed employer board examples in lib/board-evidence.json provide coordinates only. Require fresh advert verification and employer evidence. Do not report these as verified employers. Monitor missed runs, timeouts, provider cooldowns and verified additions over 26 slots before considering release. New SAP, Greenhouse, Ashby, Lever and SmartRecruiters readers are provisional. Three sponsor register candidates per slot for Ashby. No production deployment.
+
+| Existing tenant | Feed rows |
+|---|---:|
+| 3i.wd103 | 0 |
+| abrdn.wd3 | 0 |
+| accenture.wd103 | 106 |
+| adobe.wd5 | 1 |
+| ag.wd3 | 0 |
+| aig.wd1 | 0 |
+| astrazeneca.wd3 | 3 |
+| automationanywhere.wd5 | 0 |
+| aviva.wd1 | 1 |
+| barclays.wd3 | 0 |
+| baxter.wd1 | 0 |
+| bbinsurance.wd1 | 3 |
+| bbva.wd3 | 0 |
+| blackrock.wd1 | 0 |
+| boeing.wd1 | 9 |
+| bpinternational.wd3 | 16 |
+| brambles.wd5 | 2 |
+| broadridge.wd5 | 12 |
+| brunswick.wd1 | 0 |
+| capgroup.wd1 | 11 |
+| capitalone.wd12 | 38 |
+| cdw.wd5 | 1 |
+| ceh.wd3 | 0 |
+| centrica.wd3 | 5 |
+| cisco.wd5 | 0 |
+| clarivate.wd3 | 0 |
+| clearwateranalytics.wd1 | 4 |
+| convatec.wd1 | 0 |
+| corpay.wd103 | 8 |
+| cw.wd1 | 2 |
+| db.wd3 | 0 |
+| diageo.wd3 | 19 |
+| dxctechnology.wd1 | 8 |
+| edenpeople.wd3 | 5 |
+| entrust.wd1 | 6 |
+| equiniti.wd3 | 0 |
+| exclusivenetworks.wd103 | 0 |
+| factset.wd108 | 1 |
+| fil.wd3 | 0 |
+| firstcentral.wd3 | 6 |
+| frontiereconomics.wd3 | 1 |
+| genpact.wd108 | 0 |
+| ghr.wd1 | 0 |
+| globalhr.wd5 | 0 |
+| gsk.wd5 | 6 |
+| gsknch.wd3 | 0 |
+| halma.wd3 | 0 |
+| hiscox.wd3 | 5 |
+| hitachi.wd1 | 0 |
+| howdenjoinerylimited.wd103 | 0 |
+| iaggbs.wd103 | 1 |
+| icg.wd3 | 0 |
+| ig.wd103 | 4 |
+| ingrammicro.wd5 | 0 |
+| intel.wd1 | 0 |
+| interpublic.wd5 | 6 |
+| invisors.wd503 | 1 |
+| iqvia.wd1 | 92 |
+| jci.wd5 | 0 |
+| jll.wd1 | 141 |
+| knightfrank.wd103 | 0 |
+| landsecurities.wd3 | 1 |
+| lbg.wd3 | 10 |
+| leonardocompany.wd3 | 41 |
+| livenation.wd503 | 3 |
+| lloyds.wd3 | 3 |
+| lseg.wd3 | 36 |
+| matthey.wd3 | 0 |
+| mearsgroup.wd3 | 0 |
+| medtronic.wd1 | 4 |
+| mgpru.wd3 | 1 |
+| mmc.wd1 | 88 |
+| morningstar.wd5 | 7 |
+| motorolasolutions.wd5 | 0 |
+| mufgub.wd3 | 5 |
+| nasdaq.wd1 | 0 |
+| nexperia.wd3 | 1 |
+| novartis.wd3 | 13 |
+| ntrs.wd1 | 0 |
+| nttlimited.wd3 | 0 |
+| nuffieldhealth.wd3 | 0 |
+| nvidia.wd5 | 23 |
+| pfizer.wd1 | 13 |
+| prudential.wd3 | 0 |
+| pwc.wd3 | 0 |
+| quilter.wd3 | 0 |
+| relx.wd3 | 9 |
+| riotinto.wd3 | 0 |
+| rollsroyce.wd3 | 17 |
+| rothschildandco.wd3 | 0 |
+| salesforce.wd12 | 14 |
+| sanofi.wd3 | 0 |
+| santander.wd3 | 1 |
+| shell.wd3 | 0 |
+| shi.wd12 | 0 |
+| slihrms.wd3 | 9 |
+| smithnephew.wd5 | 0 |
+| snapchat.wd1 | 0 |
+| sonyglobal.wd1 | 0 |
+| southernwater.wd3 | 0 |
+| spe.wd1 | 0 |
+| spgi.wd5 | 51 |
+| stagecoach.wd3 | 1 |
+| statestreet.wd1 | 51 |
+| stryker.wd1 | 26 |
+| synnex.wd5 | 0 |
+| takeda.wd502 | 0 |
+| thermofisher.wd5 | 1 |
+| thomsonreuters.wd5 | 0 |
+| trimble.wd1 | 7 |
+| troweprice.wd5 | 0 |
+| tsys.wd1 | 24 |
+| umusic.wd5 | 8 |
+| unilever.wd3 | 0 |
+| visa.wd5 | 3 |
+| weir.wd3 | 0 |
+| workday.wd5 | 10 |
+| worldpay.wd5 | 0 |
+
+Preview verification uses /api/jobs?pilotReport=1 on this branch only. Reports are cached for ten days and may reset on eviction. A rotation is complete only when all 153 boards have a completed search. Empty searches do not imply an inactive employer.
