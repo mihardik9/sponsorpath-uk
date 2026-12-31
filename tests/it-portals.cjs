@@ -7,7 +7,7 @@ test('additional searches rotate all IT terms per board',()=>{
   if(!by.has(site[1]))by.set(site[1],new Set());
   by.get(site[1]).add(term);
  }
- a.equal(by.size,4);for(const t of by.values())a.deepEqual(t,terms);
+ a.equal(by.size,6);for(const t of by.values())a.deepEqual(t,terms);
 });
 test('early and middle levels rank above unqualified and senior titles',()=>{
  for(const t of ['Junior SDET','Graduate developer','Mid-level software engineer','Developer II'])a.ok(priority(t)>priority('Software engineer'));

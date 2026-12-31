@@ -1,3 +1,4 @@
 # IT portal preview · 1 January 2027
 
 Independent of PR 28. Adds a six-hour rotation on SAP SuccessFactors, iCIMS, PageUp and Avature. Candidate boards include Babcock, Computacenter, QinetiQ and Nomad Foods. No change to existing queries or schedules. Up to three extra detail reads per selected board. Prioritises explicit junior and mid-level titles without assigning experience levels. Requires structured posting dates and existing UK checks. Uses existing merge rules after primary sources. Inspect itCoverage on a fresh collection. Preview-only /api/jobs?itReport=1 tests the current selection without writing to storage. A zero result does not prove an employer has no openings. 70 local tests passed. Do not release without confirming positive results and regression testing.
+Added Netcompany and Arista Networks SmartRecruiters candidates and broader fallback listings. Preview testing must distinguish zero eligible adverts from failed reads.
