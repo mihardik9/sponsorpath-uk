@@ -2087,7 +2087,9 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
       return {...hit.stats,jobs:additionalSearchMatches(archive.filter(j=>wanted.has(j.applyUrl)&&jobArchive.isOpen(j)),[],query,location)};
     }
     const helpers={clean,inUk,jobSchema,liveRegister,makeExtraVacancy,
-      matches:(title,q)=>extraEmployers.roleWeight({title},q)>0};
+      matches:(title,q)=>background&&boardIds.length
+        ? Boolean(require('../lib/it.cjs').classify(title)) || (q.endsWith(' developer')&&extraEmployers.roleWeight({title},q)>0)
+        : extraEmployers.roleWeight({title},q)>0};
     // Share cooldowns between role and continuation requests; never share preview
     // cooldown state with live production. Cache persistence is best effort.
     const rateKey='uk-native-rate-v1-'+scope;
@@ -2161,6 +2163,12 @@ async function backgroundDiscovery(cache){
   })().catch(()=>console.warn('Google discovery unavailable'));
   const [result]=await Promise.allSettled([regular,supplemental]);
   if(result.status==='rejected')throw result.reason;
+  // Existing reads, verification and storage finish first. No Google dependency.
+  try{
+    const discovery=require('../lib/uk-discovery.cjs');
+    const {query:term,ids}=discovery.itPlan(slot,(await jobArchive.readArchive()).jobs);
+    await discoverEmployers(term,'United Kingdom',[],true,ids);
+  }catch(error){console.warn('Supplemental IT search deferred',error.name)}
   return result.value;
 }
 async function employerSearch(req,res,query,location){
