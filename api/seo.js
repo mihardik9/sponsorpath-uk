@@ -12,7 +12,7 @@ module.exports=async function seo(req,res){
   const rawPage=req.query?.page;
   const page=rawPage===undefined?1:Number(rawPage);
   const valid=(rawPage===undefined||(typeof rawPage==='string'&&String(page)===rawPage&&Number.isSafeInteger(page)&&page>=2&&['directory','locations','employers'].includes(view)))&&['sitemap','directory','locations','employers','insights','guide'].includes(view)&&
-    (!role||(view==='directory'&&Object.hasOwn(expandedRoles,role)))&&
+    (!role||(view==='directory'&&(Object.hasOwn(expandedRoles,role)||/^sponsorship(?:-[a-z0-9-]+)?$/.test(role))))&&
     (!city||(['locations','directory'].includes(view)&&Object.hasOwn(cities,city)))&&
     (!employer||(view==='employers'&&/^[a-z0-9-]{1,64}-[a-f0-9]{10}$/.test(employer)))&&
     !(view==='directory'&&city&&!role);
@@ -22,10 +22,11 @@ module.exports=async function seo(req,res){
     // Read only. No refresh, discovery, external employer fetch or archive writes.
     const [home,saved]=await Promise.all([readHomeSnapshot(getCache()),readArchive()]);
     if(!home?.jobs?.length&&!saved?.jobs?.length)throw Error('Vacancy snapshot unavailable');
-    let jobs=catalogJobs(home,saved);
+    const hidden=await require('../lib/link-health.cjs').excluded(getCache());
+    let jobs=catalogJobs(home,saved).filter(x=>!hidden(x.job));
     // Use the same existing conservative legal-entity and Amazon enrichment as the public job feed,
     // but never initiate refresh. Eligibility, vacancy identities and archive are unchanged.
-    if(view!=='sitemap'){
+    {
       const amazon=await readAmazonLicences();
       const normalized=normaliseBrowseJobs(jobs.map(x=>x.job),home);
       jobs=jobs.map((x,i)=>({...x,job:amazonLicences.apply(normalized[i],amazon)}));

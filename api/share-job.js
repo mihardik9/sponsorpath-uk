@@ -95,8 +95,12 @@ module.exports=async function shareJob(req,res){
   try{
     const state=await catalog(id);
     const record=state.job?null:(await readRecord(id))?.data;
-    const status=statusFor(state.job,record,state.closed);
-    const code=status==='missing'?(state.unavailable?503:404):200;
+    let status=statusFor(state.job,record,state.closed);
+    if(status==='open'){
+      const {getCache}=await import('@vercel/functions');
+      if(await require('../lib/link-health.cjs').check(getCache(),state.job))status='closed';
+    }
+    const code=status==='missing'?(state.unavailable?503:404):status==='closed'?410:200;
     if(status!=='open'||!eligible(state.job)||process.env.VERCEL_ENV==='preview')res.setHeader('X-Robots-Tag','noindex');
     if(status==='closed')res.setHeader('Cache-Control','s-maxage=30');
     // Pages with deadlines are read again on each visit so a cached Apply link cannot outlive the deadline.

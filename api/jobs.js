@@ -417,7 +417,9 @@ function linkIsFromSource(value, source) {
 const refusal=/\b(?:visa |skilled worker )?sponsorship (?:is |will be )?(?:not possible|not available|not being offered|not an option|not on offer|not provided|not supported)\b|\b(?:this (?:role|post|position)|the vacancy) (?:is not eligible|does not qualify) for (?:a |uk |skilled worker |visa )*sponsorship\b|\b(?:cannot|can't|not able to|unable to|will not|do not|does not|won't|don't|doesn't|not eligible (?:for|to)|not in a position to)\s+(?:currently |be able to |offer |provide |support |arrange |facilitate |obtain |any |uk |a |work |skilled worker |visa )*(?:sponsor\b|sponsorship\b)|\b(?:no|without(?: the need for)?) (?:uk |work |visa |skilled worker )*sponsorship\b|\bsponsorship (?:for this (?:role|post) )?(?:(?:is |will be )?(?:unavailable|not (?:available|provided|possible|offered|supported|permitted))|cannot be|will not be|isn't available)/i;
 const conditional=/\b(?:visa |skilled worker )?sponsorship (?:is |will be )?(?:available |offered |provided )?(?:only |if |for eligible |subject to |depending on |not guaranteed|cannot be guaranteed)|\b(?:may|might|can consider|open to|consider(?:ing)?|subject to)\b[^.!?]{0,60}\b(?:visa sponsorship|sponsoring|sponsorship)\b|\bsponsorship\b[^.!?]{0,65}\b(?:may|eligible candidates|subject to|case.by.case|considered|welcome|depending on|where applicable)\b/i;
 const restrictions=/visa sponsorship|work visa|sponsor.{0,16}visa|skilled worker visa|certificate of sponsorship|right to work|unrestricted (?:uk )?work|sponsorship/i;
+const outsideUK=/sponsor visas? (?:to|in) Germany[\s,;.]+for (?:any |all )?other countr(?:y|ies)[^.!?]{0,80}existing right to work/i;
 function sponsorshipEvidence(text) {
+  if(outsideUK.test(text))return 'no';
   const t=text.replace(/[’]/g,"'");
   if(/\bsponsorship (?:(?:is |can |will )?(?:not |never |cannot be )|can never be )guaranteed\b/i.test(t)&&!refusal.test(t.replace(/sponsorship cannot be guaranteed/ig,'')))return 'check';
   if(refusal.test(t))return 'no';
@@ -528,7 +530,7 @@ function baseJob(source, sponsor, item, fields) {
 }
 
 function findEvidenceQuote(description,evidence){
-  const hit=description.replace(/[’]/g,"'").search(({no:refusal,considered:conditional,stated:positive})[evidence]||restrictions);
+  const hit=outsideUK.test(description)?description.search(outsideUK):description.replace(/[’]/g,"'").search(({no:refusal,considered:conditional,stated:positive})[evidence]||restrictions);
   return hit<0?'':description.slice(Math.max(0,hit-50),hit+155);
 }
 
@@ -2278,7 +2280,8 @@ module.exports=async function handler(req,res){
     }
     if(req.query?.warm==='1'&&data?.snapshot==='fallback')res.setHeader('X-UK-Refresh','fallback');
     res.setHeader('Cache-Control',req.query?.warm==='1'?'no-store':'s-maxage=45, stale-while-revalidate=120');
-    const payload={...data,jobs:normaliseBrowseJobs(jobs,data).map(job=>withViewToken(amazonLicences.apply(job,amazon))),savedJobCount:saved.jobs.length};
+    const hidden=await require('../lib/link-health.cjs').excluded(cache);
+    const payload={...data,jobs:normaliseBrowseJobs(jobs.filter(j=>!hidden(j)),data).map(job=>withViewToken(amazonLicences.apply(job,amazon))),savedJobCount:saved.jobs.length};
     res.setHeader('Vary','Accept-Encoding');
     if(/\bgzip\b/i.test(req.headers?.['accept-encoding']||'')){
       const body=gzipSync(JSON.stringify(payload),{level:4});
@@ -2392,6 +2395,7 @@ function additionalSearchMatches(archive,jobs,query,location,includeLocal=false)
 // Use the exact legal name of a single-entity configured employer board for
 // old cached adverts. Do not use the display name to infer a group subsidiary.
 function normaliseBrowseJobs(jobs,snapshot){
+  jobs=jobs.map(j=>j&&outsideUK.test(j.evidenceQuote)?{...j,evidence:'no'}:j);
   const sameBoard=(job,source)=>{
     if(!source.careerUrl||!URL.canParse(job.applyUrl))return false;
     const advert=new URL(job.applyUrl), board=new URL(source.careerUrl);
