@@ -29,3 +29,13 @@ test('registration is never inferred solely from an indexed URL',async t=>{
  t.mock.method(global,'fetch',async()=>Response.json({jobPostingInfo:{title:'IT Support',country:'GB',jobDescription:'example '.repeat(25)}}));
  assert.equal(await d.verify({applyUrl:require('../lib/board-evidence.json')[0],location:'London, UK',title:'IT Support'},b,{clean:s=>s},AbortSignal.timeout(3000)),undefined);
 });
+test('preview progress excludes retries and separates scheduled and completed boards',async()=>{
+ const p=require('../lib/pilot-progress.cjs'),store=new Map(),ids=d.pilotPlan(0);
+ const stats={boardOutcomes:ids.map((board,i)=>({board,status:i?'cooldown':'matches',matches:i?0:1}))};
+ const job={applyUrl:require('../lib/board-evidence.json')[0]};
+ for(let i=0;i<2;i++)await p.record(store,0,'software',stats,[job],[job]);
+ const r=await p.report(store);
+ assert.equal(r.runs,1);assert.equal(r.scheduled,7);assert.equal(r.completed,1);assert.equal(r.withVerified,1);
+ assert.equal(r.history[0].rows[0].added,0);
+ assert.equal(p.enabled(),false);
+});

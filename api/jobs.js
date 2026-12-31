@@ -2123,6 +2123,11 @@ async function discoverEmployers(query,location,links,background=false,boardIds=
       keys.forEach(k=>known.set(k,job));
     }
     if(accepted.length)await jobArchive.updateArchive(accepted);
+    if(background&&boardIds.length){
+      const progress=require('../lib/pilot-progress.cjs');
+      if(progress.enabled())await progress.record(cache,Math.floor(Date.now()/21600000),query,stats,accepted,[...base,...archive])
+        .catch(()=>console.warn('Preview audit unavailable'));
+    }
     const urls=accepted.map(j=>j.applyUrl);
     await cache.set(key,{stats,urls},{ttl:background?19800:600}).catch(()=>{});
     // Keep details short enough for runtime log limits; report even for a manual
@@ -2258,6 +2263,11 @@ module.exports=async function handler(req,res){
     if(req.query?.savedAdvert!==undefined)return readSavedAdvert(String(req.query.savedAdvert),res);
     const {getCache,waitUntil}=await import('@vercel/functions');
     const cache=getCache();
+    if(req.query?.pilotReport==='1'&&require('../lib/pilot-progress.cjs').enabled()){
+      res.setHeader('Cache-Control','private, no-store');
+      res.setHeader('X-Robots-Tag','noindex');
+      return res.status(200).json(await require('../lib/pilot-progress.cjs').report(cache));
+    }
     const [previous,saved,amazon]=await Promise.all([
       readHomeSnapshot(cache),
       jobArchive.readArchive().catch(error=>{console.warn('Archive read failed',error.name);return {jobs:[]}}),

@@ -126,3 +126,5 @@ Based on 68f0f7f. Original searches run first. Six additional Workday candidates
 | weir.wd3 | 0 |
 | workday.wd5 | 10 |
 | worldpay.wd5 | 0 |
+
+Preview verification uses /api/jobs?pilotReport=1 on this branch only. Reports are cached for ten days and may reset on eviction. A rotation is complete only when all 153 boards have a completed search. Empty searches do not imply an inactive employer.
