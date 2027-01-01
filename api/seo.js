@@ -4,6 +4,25 @@ const amazonLicences=require('../lib/amazon-licences.cjs');
 const {catalogJobs,sitemap}=require('../lib/seo.cjs');
 const {dataFor,extraPaths,pageFor,expandedRoles,cities}=require('../lib/seo-discovery.cjs');
 
+const seoSnapshot=require('../lib/read-reuse.cjs').reuse(15000,1,c=>c.jobs.length>0&&c.complete);
+async function buildCatalog(cache){
+    const [home,saved]=await Promise.all([readHomeSnapshot(cache),readArchive()]);
+    if(!home?.jobs?.length&&!saved?.jobs?.length)throw Error('Vacancy snapshot unavailable');
+    const hidden=await require('../lib/link-health.cjs').excluded(cache);
+    let jobs=catalogJobs(home,saved).filter(x=>!hidden(x.job));
+    // Use the same existing conservative legal-entity and Amazon enrichment as the public job feed,
+    // but never initiate refresh. Eligibility, vacancy identities and archive are unchanged.
+    let complete=false;
+    {
+      const amazon=await readAmazonLicences();
+      complete=Boolean(home&&saved&&amazon);
+      const normalized=normaliseBrowseJobs(jobs.map(x=>x.job),home);
+      jobs=jobs.map((x,i)=>({...x,job:amazonLicences.apply(normalized[i],amazon)}));
+    }
+    const data=dataFor(jobs);
+    return {home,jobs,data,complete};
+}
+
 module.exports=async function seo(req,res){
   if(!['GET','HEAD'].includes(req.method)){
     res.setHeader('Allow','GET, HEAD');return res.status(405).end();
@@ -20,18 +39,7 @@ module.exports=async function seo(req,res){
   try{
     const {getCache}=await import('@vercel/functions');
     // Read only. No refresh, discovery, external employer fetch or archive writes.
-    const [home,saved]=await Promise.all([readHomeSnapshot(getCache()),readArchive()]);
-    if(!home?.jobs?.length&&!saved?.jobs?.length)throw Error('Vacancy snapshot unavailable');
-    const hidden=await require('../lib/link-health.cjs').excluded(getCache());
-    let jobs=catalogJobs(home,saved).filter(x=>!hidden(x.job));
-    // Use the same existing conservative legal-entity and Amazon enrichment as the public job feed,
-    // but never initiate refresh. Eligibility, vacancy identities and archive are unchanged.
-    {
-      const amazon=await readAmazonLicences();
-      const normalized=normaliseBrowseJobs(jobs.map(x=>x.job),home);
-      jobs=jobs.map((x,i)=>({...x,job:amazonLicences.apply(normalized[i],amazon)}));
-    }
-    const data=dataFor(jobs);
+    const {home,jobs,data}=await seoSnapshot('catalog',()=>buildCatalog(getCache()));
     const body=view==='sitemap'?sitemap(jobs,extraPaths(data)):pageFor(jobs,data,view,role,city,employer,home?.checkedAt,page);
     if(body===null){res.setHeader('X-Robots-Tag','noindex');res.setHeader('Cache-Control','public, max-age=0, s-maxage=60');return res.status(404).end('No matching directory in the current snapshot.');}
     res.setHeader('Content-Type',view==='sitemap'?'application/xml; charset=utf-8':'text/html; charset=utf-8');

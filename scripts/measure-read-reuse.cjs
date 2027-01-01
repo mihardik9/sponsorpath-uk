@@ -1,0 +1,11 @@
+let reads=0;
+const job={title:'Data Analyst',employer:'Example Ltd',location:'London, UK',applyUrl:'https://example.org/jobs/1',publishedAt:new Date(Date.now()-86400000).toISOString().slice(0,10)};
+const packed=require('node:zlib').gzipSync(JSON.stringify({jobs:[job],checkedAt:new Date().toISOString()})).toString('base64');
+global.cacheFixture={get:async k=>{reads++;return k.includes('uk50')?packed:{}}};
+require('node:module').registerHooks({resolve(spec,ctx,next){return spec==='@vercel/functions'?{url:'data:text/javascript,export const getCache=()=>globalThis.cacheFixture',shortCircuit:true}:next(spec,ctx)}});
+const archive=require('../lib/job-archive.cjs');
+archive.readArchive=async()=>({jobs:[]});archive.readAmazonLicences=async()=>({});
+const seo=require('../api/seo.js');
+(async()=>{let bodies=[];
+for(let i=0;i<10;i++)await seo({method:'GET',query:{view:i%2?'sitemap':'directory'}},{setHeader(){},status(n){require('node:assert').equal(n,200);return this},end(body){bodies.push(body)}});
+console.log({reads,unique:new Set(bodies).size,allPresent:bodies.every(b=>b.includes('/jobs/'))})})();

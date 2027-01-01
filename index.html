@@ -846,21 +846,32 @@ $('compare-text').onclick=()=>{const input=$('experience-text');if(!input.value.
     for(const [id,panel] of [['cv-toggle','cv-options']])$(id).onclick=()=>{
       $(panel).hidden=!$(panel).hidden;$(id).setAttribute('aria-expanded',String(!$(panel).hidden));
     };
+    // Retain only public job tokens while the same job object is in the feed.
+    const filterTokens=new WeakMap();
+    function jobWords(job,field){
+      let row=filterTokens.get(job);
+      if(!row||row.title!==job.title||row.employer!==job.employer||row.location!==job.location||row.description!==job.description){
+        row={title:job.title,employer:job.employer,location:job.location,description:job.description,tokens:{}};
+        filterTokens.set(job,row);
+      }
+      return row.tokens[field]??=words(field==='details'?job.title+' '+job.description:
+        field==='skills'?job.employer+' '+job.description+' '+job.title:job[field]);
+    }
     function filterJobs(group=activeRole,counts=false){
       if(typeof group!=='string')group=activeRole;
       const [query,loc,skill,type,exp,platform,age,order]=fields.map(id=>$(id).value.trim());
       const now=new Date().toLocaleString('sv-SE',{timeZone:'Europe/London'}).replace(' ','T');
       const recentDate=postingWindow();
-      const q=counts?[]:words(query);
+      const q=counts?[]:words(query),locations=words(loc),skills=words(skill);
       const alias=Object.keys(categories).find(k=>categories[k][0].toLowerCase()===query.toLowerCase());
       const found=state.jobs.filter(j=>{
-        const title=q.length?words(j.title):[];
+        const title=q.length?jobWords(j,'title'):[];
         return (j.live||q.length&&j.extraSearchMatch||recentDate(j))&&
           ((q.length&&j.extraSearchMatch || j.live&&!j.stored || (j.stored&&q.length&&activeSearchKey&&j.matchedSearches?.includes(activeSearchKey))) ? matchRole(j,group) : (
-            (q.length?((alias&&matchRole(j,alias))||q.every(w=>title.includes(w)||words(j.employer).includes(w))
-              ||(j.stored&&q.every(w=>words(j.title+' '+j.description).includes(w)))):matchRole(j,group))
-            && (/^(uk|united kingdom|gbr)$/i.test(loc)||words(loc).every(w=>words(j.location).includes(w))))) &&
-          words(skill).every(w=>words(j.employer+' '+j.description+' '+j.title).includes(w)) &&
+            (q.length?((alias&&matchRole(j,alias))||q.every(w=>title.includes(w)||jobWords(j,'employer').includes(w))
+              ||(j.stored&&q.every(w=>jobWords(j,'details').includes(w)))):matchRole(j,group))
+            && (/^(uk|united kingdom|gbr)$/i.test(loc)||locations.every(w=>jobWords(j,'location').includes(w))))) &&
+          skills.every(w=>jobWords(j,'skills').includes(w)) &&
           (!type||j.employmentType===type)&&(!platform||platform===j.platform)&&
           (!exp||(exp==='early'?early(j):exp===j.level))&&
           (!j.reviewUntil||Date.parse(j.reviewUntil)>Date.now())&&(!j.closing||now<j.closing)&&(!age||(age==="months"?!!j.publishedAt&&recentDate(j):Date.parse(j.publishedAt)>=Date.now()-age*86400000))&&
