@@ -18,7 +18,7 @@ function statusFor(job,record,closed,now=Date.now()){
 
 async function catalog(id,fresh=false){
   const { getCache }=await import('@vercel/functions');
-  const [home,saved,amazon]=await Promise.allSettled([readHomeSnapshot(getCache()),readArchive(fresh),readAmazonLicences()]);
+  const [home,saved,amazon]=await Promise.allSettled([readHomeSnapshot(getCache(),fresh),readArchive(fresh),readAmazonLicences()]);
   const archived=saved.value?.jobs?.find(j=>viewIdentity(j)===id&&recentlyObserved(j));
   const local=home.value?.jobs?.find(j=>viewIdentity(j)===id);
   let job=local?{...local,archiveKey:archived?.archiveKey||archiveKey(local)}:archived;
